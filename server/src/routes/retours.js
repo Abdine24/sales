@@ -1,11 +1,12 @@
 import { Router } from 'express';
+import { completerMagasins, magasinPour } from '../magasin.js';
 import { arrondiQuantite, formatQuantite, messageQuantite, montantLigne, quantiteValide } from '../unites.js';
 
 export const retoursRouter = Router();
 
 retoursRouter.get('/', async (req, res) => {
   const { rows } = await req.tenantPool.query('select * from retours order by date desc');
-  res.json(rows);
+  res.json(await completerMagasins(req.tenantPool, rows));
 });
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
@@ -134,8 +135,9 @@ retoursRouter.post('/', async (req, res) => {
         }
       }
 
-      // 2. Enregistre le retour
+      // 2. Enregistre le retour, dans le magasin de la vente
       const date = new Date().toISOString();
+      const zoneId = vente.zone_id ?? (await magasinPour(client, req.callerPersonnel, body.zone_id));
       const { rows: retourRows } = await client.query(
         `insert into retours
           (date, vente_id, client_id, client_nom, lignes, montant_total, mode_remboursement,
@@ -145,7 +147,7 @@ retoursRouter.post('/', async (req, res) => {
         [
           date, vente.id, vente.client_id ?? null, vente.client_nom ?? null,
           JSON.stringify(lignesRetour), montantTotal, body.mode_remboursement,
-          body.motif, body.commentaire ?? null, body.zone_id ?? null,
+          body.motif, body.commentaire ?? null, zoneId,
           req.callerPersonnel.id, req.callerPersonnel.nom,
         ]
       );
@@ -179,7 +181,7 @@ retoursRouter.post('/', async (req, res) => {
               [
                 date, vente.client_id, vente.client_nom || clientRows[0].nom, fromCents(deductionCents),
                 body.mode_remboursement, req.callerPersonnel.id, req.callerPersonnel.nom,
-                req.callerPersonnel.identifiant, body.zone_id ?? null, vente.id,
+                req.callerPersonnel.identifiant, zoneId, vente.id,
                 fromCents(detteAvantCents), detteApres, note,
               ]
             );

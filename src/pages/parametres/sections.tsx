@@ -276,7 +276,7 @@ export const SectionWhatsapp: React.FC<SectionProps> = ({ settings, onEnregistre
       {actif && (
         <div>
           <Champ label="Message">
-            {(id) => <textarea id={id} ref={zone} rows={5} value={message} onChange={(e) => setMessage(e.target.value)} className="glass-input w-full rounded-lg px-3.5 py-3 text-base md:text-sm" />}
+            {(id) => <textarea id={id} ref={zone} rows={5} value={message} onChange={(e) => setMessage(e.target.value)} className="champ-saisie w-full rounded-lg px-3.5 py-3 text-base md:text-sm" />}
           </Champ>
           <p className="mt-3 text-sm text-ink-muted">Ajouter dans le message :</p>
           <div className="mt-1.5 flex flex-wrap gap-2">

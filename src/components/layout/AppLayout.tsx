@@ -29,7 +29,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, personnel }) => 
   });
   const [zones, setZones] = useState<Zone[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
-  const [activeZoneId, setActiveZoneId] = useState<number | null>(personnel.role === 'gerant' ? personnel.zone_id || null : null);
+  const [activeZoneId, setActiveZoneId] = useState<number | null>(personnel.role === 'admin' ? null : personnel.zone_id || null);
   const [theme, setTheme] = useState<ThemeMode>(lireTheme);
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const mainRef = useRef<HTMLElement>(null);

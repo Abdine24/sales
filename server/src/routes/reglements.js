@@ -1,5 +1,5 @@
 import { Router } from 'express';
-
+import { magasinPour } from '../magasin.js';
 
 export const reglementsRouter = Router();
 
@@ -58,7 +58,7 @@ reglementsRouter.post('/', async (req, res) => {
           req.callerPersonnel.id,
           req.callerPersonnel.nom,
           req.callerPersonnel.identifiant,
-          body.zone_id ?? null,
+          await magasinPour(client, req.callerPersonnel, body.zone_id),
           body.vente_id ?? null,
           detteAvant,
           detteApres,

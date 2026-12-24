@@ -36,7 +36,7 @@ export const ChoixMagasin: React.FC<Pick<CompteProps, 'zones' | 'activeZoneId' |
       disabled={!admin}
       onChange={(e) => onZoneChange(e.target.value ? Number(e.target.value) : null)}
       aria-label="Magasin affiché"
-      className={`glass-input rounded-lg px-3 ${className}`}
+      className={`champ-saisie rounded-lg px-3 ${className}`}
     >
       {admin && <option value="">Tous les magasins</option>}
       {zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.nom}</option>)}

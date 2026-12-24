@@ -81,7 +81,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, activeZoneId }
       <>
         <PageHeader titre="Tableau de bord" />
         <div className="rounded-xl border border-line bg-surface">
-          <EtatVide titre="Aucune vente pour l'instant" action={<Button onClick={() => onNavigate('pos')}>Ouvrir la caisse</Button>}>
+          <EtatVide titre={admin ? "Aucune vente pour l'instant" : "Tu n'as pas encore vendu"} action={<Button onClick={() => onNavigate('pos')}>Ouvrir la caisse</Button>}>
             Tes ventes, tes bénéfices et tes meilleurs produits s'afficheront ici dès la première vente.
           </EtatVide>
         </div>

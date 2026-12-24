@@ -7,7 +7,7 @@ import {
   Tags,
   IdCard,
   Settings,
-  Receipt,
+  ReceiptText,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 
@@ -24,7 +24,7 @@ export interface NavItem {
 const ITEMS: Record<NavPage, NavItem> = {
   dashboard: { id: 'dashboard', label: 'Tableau de bord', short: 'Bilan', icon: ChartNoAxesColumn },
   pos: { id: 'pos', label: 'Caisse', short: 'Caisse', icon: Calculator },
-  ventes: { id: 'ventes', label: 'Ventes', short: 'Ventes', icon: Receipt },
+  ventes: { id: 'ventes', label: 'Ventes', short: 'Ventes', icon: ReceiptText },
   stock: { id: 'stock', label: 'Stock', short: 'Stock', icon: Package },
   clients: { id: 'clients', label: 'Clients', short: 'Clients', icon: Users },
   fournisseurs: { id: 'fournisseurs', label: 'Fournisseurs', short: 'Fournisseurs', icon: Truck },

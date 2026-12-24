@@ -135,7 +135,7 @@ const Formulaire: React.FC<Omit<FeuilleArticleProps, 'produit'> & { produit: Pro
                 value={prix}
                 onChange={(e) => setPrix(e.target.value)}
                 onFocus={(e) => e.target.select()}
-                className="glass-input h-14 w-full rounded-lg pl-4 pr-10 !text-2xl font-semibold"
+                className="champ-saisie h-14 w-full rounded-lg pl-4 pr-10 !text-2xl font-semibold"
               />
               <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-lg text-ink-muted">F</span>
             </span>

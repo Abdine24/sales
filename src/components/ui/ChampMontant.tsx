@@ -15,7 +15,7 @@ export const ChampMontant: React.FC<ChampMontantProps> = ({ valeur, onChange, cl
       value={valeur}
       onChange={(e) => onChange(e.target.value)}
       onFocus={(e) => e.target.select()}
-      className={`glass-input h-12 w-full rounded-lg pl-3.5 pr-9 text-base md:h-11 md:text-sm ${className}`}
+      className={`champ-saisie h-12 w-full rounded-lg pl-3.5 pr-9 text-base md:h-11 md:text-sm ${className}`}
       {...props}
     />
     <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-muted">F</span>

@@ -36,7 +36,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({ startDate, end
         type="button"
         onClick={ouvrir}
         aria-haspopup="dialog"
-        className="glass-input inline-flex h-11 w-full items-center gap-2 rounded-lg px-3.5 text-sm font-medium text-ink active:bg-surface-muted md:h-10"
+        className="champ-saisie inline-flex h-11 w-full items-center gap-2 rounded-lg px-3.5 text-sm font-medium text-ink active:bg-surface-muted md:h-10"
       >
         <Calendar className="h-4 w-4 shrink-0 text-ink-muted" />
         <span className="flex-1 whitespace-nowrap text-left">{nomPeriode(startDate, endDate)}</span>

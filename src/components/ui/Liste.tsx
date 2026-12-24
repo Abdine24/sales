@@ -60,7 +60,7 @@ export const Recherche: React.FC<{ valeur: string; onChange: (valeur: string) =>
       onChange={(e) => onChange(e.target.value)}
       placeholder={label}
       aria-label={label}
-      className="glass-input h-12 w-full rounded-xl pl-11 pr-12 md:h-10 md:rounded-lg md:text-sm [&::-webkit-search-cancel-button]:hidden"
+      className="champ-saisie h-12 w-full rounded-xl pl-11 pr-12 md:h-10 md:rounded-lg md:text-sm [&::-webkit-search-cancel-button]:hidden"
     />
     {valeur && (
       <button type="button" onClick={() => onChange('')} aria-label="Effacer la recherche" className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-ink-muted">

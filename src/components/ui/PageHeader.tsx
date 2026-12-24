@@ -38,7 +38,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ titre, description, acti
           </button>,
           barre
         )}
-      <div className="hidden md:flex items-center justify-between gap-4">
+      <div className="entete-page hidden items-center justify-between gap-4 md:flex">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-ink">{titre}</h1>
           {description && <p className="mt-0.5 text-sm text-ink-muted">{description}</p>}

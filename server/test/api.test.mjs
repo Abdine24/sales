@@ -362,6 +362,37 @@ describe('fiche produit', () => {
   });
 });
 
+describe('magasins', () => {
+  test('une vente appartient toujours à un magasin, et le gérant la voit', async () => {
+    const [nord] = await sql('tenant_alpha', "insert into zones (nom, code) values ('Nord', 'NRD') returning id");
+    const p = await creerProduit({ nom: 'Produit de magasin', unite: 'piece', stock: 50 });
+    const zoneDe = async (id, qui = 'gerant') => (await appel(qui, 'GET', '/ventes')).data.find((v) => v.id === id)?.zone_id;
+    const ligne = [{ produit_id: p.id, quantite: 1, prix_unitaire: 100 }];
+
+    // Un seul magasin : l'administrateur n'a rien à choisir.
+    assert.equal(await zoneDe((await vendre(ligne)).data.vente.id), nord.id);
+
+    // Plusieurs magasins : celui du vendeur, même si l'appareil en envoie un autre.
+    const [sud] = await sql('tenant_alpha', "insert into zones (nom, code) values ('Sud', 'SUD') returning id");
+    await sql('tenant_alpha', "update personnel set zone_id=$1 where role in ('caissier', 'gerant')", [sud.id]);
+    const duCaissier = (await vendre(ligne, { zone_id: nord.id }, 'caissier')).data.vente;
+    assert.equal(await zoneDe(duCaissier.id), sud.id);
+
+    // Ancienne vente du caissier, enregistrée sans magasin.
+    await sql('tenant_alpha', 'update ventes set zone_id=null where id=$1', [duCaissier.id]);
+    assert.equal(await zoneDe(duCaissier.id), sud.id);
+    assert.ok((await appel('admin', 'GET', `/ventes?zone_id=${sud.id}`)).data.some((v) => v.id === duCaissier.id));
+
+    // Le retour reste dans le magasin de la vente.
+    const duNord = (await vendre(ligne, { zone_id: nord.id })).data.vente;
+    const retour = await appel('caissier', 'POST', '/retours', {
+      vente_id: duNord.id, lignes: [{ produit_id: p.id, quantite: 1 }], mode_remboursement: 'especes', motif: 'autre',
+    });
+    assert.equal(retour.data.retour.zone_id, nord.id);
+    await sql('tenant_alpha', 'update personnel set zone_id=null');
+  });
+});
+
 describe('sécurité', () => {
   test('sans jeton, avec un faux jeton ou un jeton expiré : refusé partout', async () => {
     const { privateKey } = await generateKeyPair('ES256');

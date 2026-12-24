@@ -30,11 +30,27 @@ import { facturesRouter } from './routes/factures.js';
 import { logoRouter } from './routes/logo.js';
 import { applySchemaToTenant } from './schemaApply.js';
 import { getTenantPool } from './tenantDb.js';
+import { simpleRateLimit } from './rateLimit.js';
 
 const app = express();
 // Nécessaire derrière un reverse proxy (Nginx) pour que req.ip reflète le vrai visiteur
 // (sinon le rate-limiting des routes /licences et /boutiques verrait toujours l'IP du proxy).
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
+// Paramètres d'adresse lus comme de simples textes, jamais comme des objets imbriqués.
+app.set('query parser', 'simple');
+app.use((_req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Strict-Transport-Security': 'max-age=31536000',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+    // Ventes, dettes, équipe : rien de tout cela ne doit rester dans un cache partagé.
+    'Cache-Control': 'no-store',
+  });
+  next();
+});
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 
@@ -102,7 +118,9 @@ app.use('/ajustements-stock', ...auth, access({ read: STAFF, write: STAFF, licen
 app.use('/retours', ...auth, access({ read: ALL, write: ALL, licence: true }), retoursRouter);
 app.use('/reglements', ...auth, access({ read: ALL, write: ALL, licence: true }), reglementsRouter);
 app.use('/notifications', ...auth, access({ read: ALL, write: ALL }), notificationsRouter);
-app.use('/factures', ...auth, access({ read: ALL, write: ALL }), facturesRouter);
+// Chaque facture ouvre une page Chromium sur le serveur : un compte ne peut pas en lancer sans fin.
+const limiteFactures = simpleRateLimit({ windowMs: 60_000, max: 40, cle: (req) => `${req.boutique.slug}|${req.callerPersonnel.id}` });
+app.use('/factures', ...auth, access({ read: ALL, write: ALL }), limiteFactures, facturesRouter);
 
 // Toujours en dernier : transforme toute erreur (y compris celles des routes async) en réponse
 // JSON propre au lieu d'arrêter le process (voir asyncErrors.js).

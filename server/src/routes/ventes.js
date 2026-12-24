@@ -1,18 +1,14 @@
 import { Router } from 'express';
+import { completerMagasins, magasinPour } from '../magasin.js';
 import { arrondiQuantite, formatQuantite, messageQuantite, montantLigne, quantiteValide } from '../unites.js';
 
 export const ventesRouter = Router();
 
 ventesRouter.get('/', async (req, res) => {
+  const { rows } = await req.tenantPool.query('select * from ventes order by date desc');
+  const ventes = await completerMagasins(req.tenantPool, rows);
   const { zone_id } = req.query;
-  const params = [];
-  let where = '';
-  if (zone_id) {
-    params.push(zone_id);
-    where = `where zone_id = $${params.length}`;
-  }
-  const { rows } = await req.tenantPool.query(`select * from ventes ${where} order by date desc`, params);
-  res.json(rows);
+  res.json(zone_id ? ventes.filter((v) => String(v.zone_id) === String(zone_id)) : ventes);
 });
 
 // Toutes les lignes de vente, à plat — le frontend les associe à chaque vente par vente_id
@@ -159,7 +155,7 @@ ventesRouter.post('/', async (req, res) => {
         [
           venteId, date, body.client_id ?? null, body.client_nom ?? 'Client Passant', fromCents(totalCents),
           body.remise == null ? null : fromCents(remiseCents), fromCents(payeCents), fromCents(resteCents), statut,
-          body.methode_paiement, body.zone_id ?? null, req.callerPersonnel.id,
+          body.methode_paiement, await magasinPour(client, req.callerPersonnel, body.zone_id, [...produitsFrais.values()]), req.callerPersonnel.id,
           req.callerPersonnel.nom, req.callerPersonnel.identifiant,
         ]
       );

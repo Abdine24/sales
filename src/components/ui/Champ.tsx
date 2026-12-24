@@ -28,7 +28,7 @@ export const Champ: React.FC<ChampProps> = ({ label, children, aide, erreur, fac
   );
 };
 
-export const CHAMP = 'glass-input w-full h-12 md:h-11 px-3.5 rounded-lg text-base md:text-sm';
+export const CHAMP = 'champ-saisie w-full h-12 md:h-11 px-3.5 rounded-lg text-base md:text-sm';
 
 interface ChoixProps<T extends string> {
   options: { valeur: T; libelle: string }[];
@@ -50,7 +50,7 @@ export function Choix<T extends string>({ options, valeur, onChange, label }: Ch
             role="radio"
             aria-checked={actif}
             onClick={() => onChange(option.valeur)}
-            className={`flex-1 min-h-10 px-2 rounded-md text-sm transition-colors duration-150 ${
+            className={`flex-auto min-h-10 whitespace-nowrap px-1.5 rounded-md text-sm transition-colors duration-150 ${
               actif ? 'bg-surface text-ink font-semibold shadow-sm ring-1 ring-line-strong dark:bg-line-strong' : 'text-ink-muted font-medium hover:text-ink'
             }`}
           >

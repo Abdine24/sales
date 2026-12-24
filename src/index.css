@@ -82,9 +82,6 @@
   body {
     background-color: rgb(var(--canvas));
     color: rgb(var(--ink));
-    /* Chiffres de même largeur partout : montants FCFA, quantités, dates et
-       références s'alignent en colonne et ne « dansent » plus quand ils changent. */
-    font-variant-numeric: tabular-nums;
   }
 
   ::selection {
@@ -317,30 +314,27 @@ label {
 
 /* ==========================================================================
    Surfaces
-   Les noms historiques (.glass-panel, .glass-card, .glass-input) sont gardés
-   pour ne pas réécrire les 200 usages des pages, mais ce ne sont plus des
-   surfaces en verre dépoli : fonds pleins, bordure nette de 1px, ombre fine
-   neutre. Lisibles sous les néons comme en plein soleil, et sans le coût du
-   flou sur les petits Android.
+   Fonds pleins, bordure nette de 1px, ombre fine neutre : lisibles sous les néons
+   comme en plein soleil, et sans effet coûteux sur les petits Android.
    ========================================================================== */
 
 /* Dans @layer components : les utilitaires Tailwind posés sur ces éléments (bordure,
    ombre, anneau) passent toujours devant. */
 @layer components {
   /* Barres et grands panneaux (header, sidebar, barre d'onglets, modales). */
-  .glass-panel {
+  .panneau {
     background-color: rgb(var(--surface));
     border: 1px solid rgb(var(--line));
   }
 
   /* Cartes et blocs de contenu. */
-  .glass-card {
+  .carte {
     background-color: rgb(var(--surface));
     border: 1px solid rgb(var(--line));
   }
 
   /* Champs de saisie et listes déroulantes. */
-  .glass-input {
+  .champ-saisie {
     background-color: rgb(var(--surface));
     border: 1px solid rgb(var(--line-strong));
     color: rgb(var(--ink));
@@ -348,17 +342,34 @@ label {
     transition: border-color 150ms ease, box-shadow 150ms ease;
   }
 
-  .glass-input::placeholder {
+  /* Même flèche que les autres champs, à la place de celle du navigateur. */
+  select.champ-saisie {
+    appearance: none;
+    padding-right: 2.5rem !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237C8393' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem;
+  }
+
+  /* Au téléphone, l'en-tête de page est dans la barre du haut : ce qui suit commence en haut. */
+  @media (max-width: 767px) {
+    .entete-page + * {
+      margin-top: 0 !important;
+    }
+  }
+
+  .champ-saisie::placeholder {
     color: rgb(var(--ink-muted) / 0.8);
   }
 
-  .glass-input:focus {
+  .champ-saisie:focus {
     outline: none;
     border-color: rgb(var(--accent));
     box-shadow: 0 0 0 3px rgb(var(--accent) / 0.2);
   }
 
-  .glass-input:disabled {
+  .champ-saisie:disabled {
     background-color: rgb(var(--surface-muted));
     cursor: not-allowed;
   }

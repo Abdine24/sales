@@ -106,7 +106,7 @@ export const OwnerConsole: React.FC = () => {
     <div className="min-h-[100dvh] bg-canvas">
       <header className="sticky top-0 z-30 border-b border-line bg-surface safe-top">
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 pl-4 pr-1 md:px-6">
-          <h1 className="min-w-0 truncate text-xl font-semibold text-ink">Espace propriétaire</h1>
+          <h1 className="min-w-0 truncate text-xl font-semibold text-ink">Propriétaire</h1>
           <div className="flex shrink-0 items-center">
             {onglet === 'cles' && (
               <button type="button" onClick={() => setCreation(true)} aria-label="Créer une clé" className={`${outil} !text-accent-ink`}><Plus className="h-6 w-6" /></button>

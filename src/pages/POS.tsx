@@ -317,7 +317,7 @@ export const POS: React.FC<POSProps> = ({ activeZoneId, vendeur, onAjouterProdui
               }}
               placeholder="Chercher un produit"
               aria-label="Chercher un produit"
-              className="glass-input h-12 w-full rounded-xl pl-11 pr-24 [&::-webkit-search-cancel-button]:hidden"
+              className="champ-saisie h-12 w-full rounded-xl pl-11 pr-24 [&::-webkit-search-cancel-button]:hidden"
             />
             <div className="absolute inset-y-0 right-0.5 flex items-center">
               {recherche && (

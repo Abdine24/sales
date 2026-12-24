@@ -2,17 +2,22 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
+import { politiqueDeSecurite } from './vite.csp';
 
 export default defineConfig({
   base: './',
   plugins: [
     react(),
+    politiqueDeSecurite(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['apple-touch-icon.png'],
       workbox: {
         // Précache tout le shell applicatif → l'app démarre 100% hors-ligne
         globPatterns: ['**/*.{js,css,html,woff2,png,svg,ico}'],
+        // Dépendances facultatives de jsPDF que l'application n'utilise jamais : 400 Ko de moins à
+        // télécharger à l'installation.
+        globIgnores: ['**/html2canvas*', '**/index.es-*', '**/purify.es-*'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,

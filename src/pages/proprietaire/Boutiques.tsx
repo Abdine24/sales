@@ -22,14 +22,18 @@ const ETATS = {
   failed: { teinte: 'red', nom: 'Création échouée' },
 } as const;
 
+// Zone de toucher de 44 px sans écarter les lignes de la fiche.
+const LIEN = '-my-2.5 inline-flex min-h-11 items-center break-all text-accent-ink underline underline-offset-2';
+
 type Filtre = 'toutes' | 'actives' | 'bientot' | 'suspendues';
 
 const abonnement = (b: Boutique) => {
   const { state, daysRemaining } = evaluateLicenceStatus(b.licence);
-  if (state === 'absente') return { texte: 'Sans abonnement', urgent: true };
-  if (state === 'expiree') return { texte: 'Abonnement expiré', urgent: true };
+  if (state === 'absente') return { nom: 'Abonnement', reste: 'Aucun', texte: 'Sans abonnement', urgent: true };
+  if (state === 'expiree') return { nom: 'Abonnement', reste: 'Expiré', texte: 'Abonnement expiré', urgent: true };
   const nom = b.licence?.duree_jours === 7 ? 'Essai' : 'Abonnement';
-  return { texte: `${nom} : ${daysRemaining} ${daysRemaining > 1 ? 'jours restants' : 'jour restant'}`, urgent: daysRemaining <= 15 };
+  const reste = `${daysRemaining} ${daysRemaining > 1 ? 'jours restants' : 'jour restant'}`;
+  return { nom, reste, texte: `${nom} : ${reste}`, urgent: daysRemaining <= 15 };
 };
 
 export const Boutiques: React.FC<{ boutiques: Boutique[]; onChange: (boutique: Boutique) => void }> = ({ boutiques, onChange }) => {
@@ -61,7 +65,7 @@ export const Boutiques: React.FC<{ boutiques: Boutique[]; onChange: (boutique: B
   }
   return (
     <>
-      <Recherche valeur={recherche} onChange={setRecherche} label="Nom, adresse, téléphone ou e-mail" />
+      <Recherche valeur={recherche} onChange={setRecherche} label="Chercher une boutique" />
       <Filtres
         label="Filtrer les boutiques"
         valeur={filtre}
@@ -128,11 +132,11 @@ const FicheBoutique: React.FC<{ boutique: Boutique | null; onClose: () => void; 
   const infos: [string, React.ReactNode][] = b
     ? [
         ['État', <Badge variant={ETATS[b.status].teinte}>{ETATS[b.status].nom}</Badge>],
-        ['Abonnement', abonnement(b).texte],
+        [abonnement(b).nom, abonnement(b).reste],
         ['Clé utilisée', b.licence?.cle ?? 'Aucune'],
         ['Administrateur', b.admin_principal ? `${b.admin_principal.nom} (${b.admin_principal.username})` : 'Inconnu'],
-        ['E-mail', b.admin_principal?.email ? <a href={`mailto:${b.admin_principal.email}`} className="text-accent-ink underline underline-offset-2">{b.admin_principal.email}</a> : 'Non renseigné'],
-        ['Téléphone', b.telephone ? <a href={`tel:${b.telephone.replace(/\s/g, '')}`} className="text-accent-ink underline underline-offset-2">{b.telephone}</a> : 'Non renseigné'],
+        ['E-mail', b.admin_principal?.email ? <a href={`mailto:${b.admin_principal.email}`} className={LIEN}>{b.admin_principal.email}</a> : 'Non renseigné'],
+        ['Téléphone', b.telephone ? <a href={`tel:${b.telephone.replace(/\s/g, '')}`} className={LIEN}>{b.telephone}</a> : 'Non renseigné'],
         ['Total vendu', b.chiffre_affaires === null ? 'Inconnu' : formatCfa(b.chiffre_affaires)],
         ['Équipe', nombre(b.personnel_count)],
         ['Produits', nombre(b.produits_count)],

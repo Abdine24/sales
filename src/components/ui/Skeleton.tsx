@@ -22,7 +22,7 @@ const Header = () => (
 );
 
 const Card: React.FC<{ className?: string; children: React.ReactNode }> = ({ className = '', children }) => (
-  <div className={`glass-card rounded-xl p-4 sm:p-5 ${className}`}>{children}</div>
+  <div className={`carte rounded-xl p-4 sm:p-5 ${className}`}>{children}</div>
 );
 
 /**

@@ -583,7 +583,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   autoFocus
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                  className="glass-input h-14 w-full rounded-lg px-4 text-center !text-2xl font-semibold tracking-[0.3em]"
+                  className="champ-saisie h-14 w-full rounded-lg px-4 text-center !text-2xl font-semibold tracking-[0.3em]"
                 />
               )}
             </Champ>

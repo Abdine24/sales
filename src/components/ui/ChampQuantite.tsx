@@ -27,7 +27,7 @@ export const ChampQuantite: React.FC<ChampQuantiteProps> = ({ id, unite, valeur,
 
   return (
     <div>
-      <div className="glass-input flex h-12 items-stretch overflow-hidden rounded-lg !p-0 focus-within:border-accent">
+      <div className="champ-saisie flex h-12 items-stretch overflow-hidden rounded-lg !p-0 focus-within:border-accent">
         <button type="button" onClick={() => changer(-1)} disabled={!(actuelle > 0)} aria-label="Diminuer" className={`${bouton} border-r border-line`}>
           <Minus className="h-5 w-5" />
         </button>
