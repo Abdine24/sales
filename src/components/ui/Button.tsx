@@ -2,7 +2,7 @@ import React from 'react';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   children?: React.ReactNode;
-  variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'glass' | 'success';
+  variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
   size?: 'sm' | 'md' | 'lg';
   className?: string;
   icon?: React.ReactNode;
@@ -10,14 +10,10 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean;
 }
 
-const NEUTRE = 'bg-surface text-ink border border-line-strong hover:bg-surface-muted active:bg-surface-muted';
-
 const VARIANTES = {
   primary: 'bg-accent text-white hover:bg-accent-hover active:bg-accent-hover',
-  secondary: NEUTRE,
-  glass: NEUTRE,
+  secondary: 'bg-surface text-ink border border-line-strong hover:bg-surface-muted active:bg-surface-muted',
   danger: 'bg-rose-600 text-white hover:bg-rose-700 active:bg-rose-700',
-  success: 'bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-700',
   ghost: 'text-accent-ink hover:bg-accent-soft active:bg-accent-soft',
 };
 

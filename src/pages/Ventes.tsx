@@ -102,7 +102,9 @@ export const Ventes: React.FC<{ activeZoneId: number | null }> = ({ activeZoneId
   const suiteVentes = useSuite(ventesVisibles, cle);
   const suiteRetours = useSuite(retoursVisibles, cle);
 
-  const total = ventesVisibles.reduce((s, v) => s + v.total, 0);
+  // Retours déduits, comme dans le tableau de bord.
+  const rendus = ventesVisibles.reduce((s, v) => s + (rembourseParVente.get(v.id) ?? 0), 0);
+  const total = ventesVisibles.reduce((s, v) => s + v.total, 0) - rendus;
   const plusieursVendeurs = new Set(ventesPeriode.map((v) => v.vendeur_id ?? v.vendeur_nom)).size > 1;
 
   const vente = ventes.find((v) => v.id === fenetre?.id) ?? null;
@@ -178,7 +180,7 @@ export const Ventes: React.FC<{ activeZoneId: number | null }> = ({ activeZoneId
           ) : (
             <>
               <p className="text-sm text-ink-muted">
-                {ventesVisibles.length} {ventesVisibles.length > 1 ? 'ventes' : 'vente'}, <span className="font-semibold text-ink">{formatCfa(total)}</span>
+                {ventesVisibles.length} {ventesVisibles.length > 1 ? 'ventes' : 'vente'}, <span className="font-semibold text-ink">{formatCfa(total)}</span>{rendus > 0 && ', retours déduits'}
               </p>
               {jours.map((j) => (
                 <section key={j.jour} className="space-y-2">

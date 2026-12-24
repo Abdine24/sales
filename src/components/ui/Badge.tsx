@@ -2,21 +2,17 @@ import React from 'react';
 
 interface BadgeProps {
   children: React.ReactNode;
-  variant?: 'blue' | 'green' | 'amber' | 'red' | 'purple' | 'gray';
-  size?: 'sm' | 'md';
+  variant?: 'blue' | 'green' | 'amber' | 'red' | 'gray';
   className?: string;
-  dot?: boolean;
   title?: string;
 }
 
 // Étiquette d'état : un fond doux et un texte contrasté, sans bordure ni pastille.
-// « purple » et « dot » restent acceptés pour les anciens appels ; ils n'ajoutent plus rien.
 const TEINTES = {
   blue: 'bg-accent-soft text-accent-ink',
   green: 'bg-success-soft text-success',
   amber: 'bg-warning-soft text-warning',
   red: 'bg-danger-soft text-danger',
-  purple: 'bg-surface-muted text-ink-muted',
   gray: 'bg-surface-muted text-ink-muted',
 };
 

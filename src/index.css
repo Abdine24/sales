@@ -528,7 +528,6 @@ input[type="date"]::-webkit-datetime-edit-year-field:focus {
   .receipt-lines thead th {
     border-bottom: 1px solid #000;
     font-size: 0.85em;
-    text-transform: uppercase;
   }
 
   .receipt-total-line {

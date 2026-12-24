@@ -46,7 +46,6 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-motion': ['framer-motion'],
-          'vendor-charts': ['recharts'],
         },
       },
     },

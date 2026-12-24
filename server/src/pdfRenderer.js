@@ -53,10 +53,26 @@ async function getBrowser() {
 // Convertit un document HTML complet (DOCTYPE/head/body) en PDF A4 — texte vectoriel,
 // pagination native, polices réellement chargées (document.fonts.ready), pas de setTimeout
 // arbitraire. Un onglet (page) par appel, toujours fermé après usage : jamais le navigateur.
-export async function htmlToPdf(html) {
+//
+// Un modèle est du HTML déposé par le propriétaire, rendu ici, à l'intérieur du réseau du
+// serveur : il ne doit pouvoir ni exécuter de script, ni appeler une autre adresse (base de
+// données, services internes). Seuls passent les contenus embarqués et `imagesAutorisees` (le
+// logo de la boutique).
+export async function htmlToPdf(html, imagesAutorisees = []) {
+  const autorisees = new Set(imagesAutorisees.filter((u) => URL.canParse(u || '')).map((u) => new URL(u).href));
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
+    await page.setJavaScriptEnabled(false);
+    await page.setRequestInterception(true);
+    page.on('request', (requete) => {
+      const url = requete.url();
+      const permise =
+        url === 'about:blank' ||
+        url.startsWith('data:') ||
+        (requete.resourceType() === 'image' && requete.redirectChain().length === 0 && autorisees.has(url));
+      (permise ? requete.continue() : requete.abort()).catch(() => {});
+    });
     await page.setContent(html, { waitUntil: 'networkidle0' });
     await page.evaluateHandle('document.fonts.ready');
     const pdfBytes = await page.pdf({
@@ -64,8 +80,8 @@ export async function htmlToPdf(html) {
       printBackground: true,
       displayHeaderFooter: true,
       // Le contenu réel de la page ne va jamais dans ces templates — seulement la pagination,
-      // dans une marge dédiée en bas de chaque page. Même pile Arial que le document (voir
-      // receiptFonts.js), résolue par Liberation Sans installée dans le conteneur.
+      // dans une marge dédiée en bas de chaque page. Ces en-têtes n'ont pas accès aux polices du
+      // document : la pagination retombe sur Liberation Sans, installée dans le conteneur.
       headerTemplate: '<span></span>',
       footerTemplate:
         `<div style="width:100%;font-size:9px;text-align:center;color:#86868b;font-family:${RECEIPT_FONT_STACK};">` +

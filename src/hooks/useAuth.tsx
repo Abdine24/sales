@@ -54,7 +54,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   if (loading) {
-    return <div className="min-h-[100dvh] bg-slate-950 flex items-center justify-center">Chargement...</div>;
+    return <div className="flex min-h-[100dvh] items-center justify-center bg-canvas text-base text-ink-muted">Chargement…</div>;
   }
 
   return (

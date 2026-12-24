@@ -7,7 +7,7 @@
 // Puppeteer gère tout ça correctement) : resolveCssVariablesForCapture, prepareHtmlForCapture,
 // withRenderFrame, renderReceiptPdf — voir server/src/pdfRenderer.js pour le rendu PDF lui-même.
 
-import { RECEIPT_FONT_STACK } from './receiptFonts.js';
+import { RECEIPT_FONT_FACES, RECEIPT_FONT_STACK } from './receiptFonts.js';
 import { PDF_CONTENT_HEIGHT_MM } from './pdfRenderer.js';
 import { formatQuantite, montantLigne } from './unites.js';
 
@@ -122,8 +122,8 @@ export function sanitizeTemplateHtml(templateHtml) {
   // passe après celle du dessus, qui a déjà consommé les `min-height: 297mm`.
   html = html.replace(/height:\s*297mm/gi, 'height: auto');
 
-  // Arial partout dans les factures : toute police demandée par le modèle dans une déclaration
-  // font-family (Inter, Roboto, system-ui...) est remplacée par la pile Arial (voir
+  // Inter partout dans les factures : toute police demandée par le modèle dans une déclaration
+  // font-family (Arial, Roboto, system-ui...) est remplacée par la pile Inter (voir
   // receiptFonts.js). La valeur remplacée englobe les noms entre guillemets ('Inter',
   // "Segoe UI") et s'arrête au premier ; } < > ou guillemet non apparié (fin d'un attribut
   // style="..." ou style='...'). La pile insérée est sans guillemets pour ne jamais casser un
@@ -133,10 +133,11 @@ export function sanitizeTemplateHtml(templateHtml) {
     `font-family: ${RECEIPT_FONT_STACK}`
   );
 
-  // 3. Overrides CSS d'impression A4 stricts. Le body est aussi mis en Arial pour les modèles
+  // 3. Overrides CSS d'impression A4 stricts. Le body est aussi mis en Inter pour les modèles
   // qui ne déclarent aucune police.
   const printOverrideCss = `
 <style>
+  ${RECEIPT_FONT_FACES}
   body { font-family: ${RECEIPT_FONT_STACK}; }
   * {
     -webkit-print-color-adjust: exact !important;

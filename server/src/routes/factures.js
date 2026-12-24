@@ -104,7 +104,7 @@ facturesRouter.get('/apercu.pdf', async (req, res) => {
   });
 
   try {
-    const pdfBuffer = await htmlToPdf(html);
+    const pdfBuffer = await htmlToPdf(html, [settings?.logo_url]);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'inline; filename="Apercu.pdf"');
     res.send(pdfBuffer);
@@ -147,7 +147,7 @@ facturesRouter.get('/:venteId.pdf', async (req, res) => {
   });
 
   try {
-    const pdfBuffer = await htmlToPdf(html);
+    const pdfBuffer = await htmlToPdf(html, [settings?.logo_url]);
     const ref = numero || (data.vente.id || 'recu').substring(0, 8);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="Facture-${ref}.pdf"`);
