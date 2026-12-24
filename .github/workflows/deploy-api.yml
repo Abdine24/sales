@@ -12,6 +12,11 @@ permissions:
   contents: read
   packages: write
 
+# Une seule construction à la fois : deux merges rapprochés ne doivent pas publier en parallèle.
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
@@ -26,6 +31,22 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # `latest` ne bouge que si le code de l'API construit ici est celui de `main` à cet instant.
+      # Une construction ancienne (ou relancée à la main) ne publie que son tag `sha-…`. On compare
+      # le contenu et non le commit : un merge qui ne touche pas l'API ne doit rien bloquer.
+      - name: Choose image tags
+        id: tags
+        run: |
+          git fetch --depth=1 origin main
+          {
+            echo 'list<<EOF'
+            echo "ghcr.io/abdine24/sales-api:sha-${GITHUB_SHA}"
+            if git diff --quiet HEAD FETCH_HEAD -- server .github/workflows/deploy-api.yml; then
+              echo 'ghcr.io/abdine24/sales-api:latest'
+            fi
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build and push image
         uses: docker/build-push-action@v6
         with:
@@ -33,4 +54,4 @@ jobs:
           push: true
           # Docker exige un nom d'image en minuscules — repository_owner ("Abdine24") ne l'est
           # pas forcément, d'où le nom fixe plutôt que la variable interpolée.
-          tags: ghcr.io/abdine24/sales-api:latest
+          tags: ${{ steps.tags.outputs.list }}
