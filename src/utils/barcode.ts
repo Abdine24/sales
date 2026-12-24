@@ -150,10 +150,11 @@ export interface DirectPrintOptions {
   showPrice: boolean;
 }
 
-/**
- * Impression ultra-rapide et isolée via iframe dédiée.
- * Ne bloque pas le navigateur, ne freeze pas l'interface et s'ouvre instantanément.
- */
+/** Un nom de produit saisi par un membre de l'équipe ne doit jamais être lu comme du HTML. */
+const echapper = (texte: string) =>
+  String(texte).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Imprime les étiquettes depuis une iframe cachée, sans quitter la page. */
 export function printBarcodeLabelsDirect(options: DirectPrintOptions): void {
   const { labels, format, storeName, showStoreName, showProductName, showPrice } = options;
 
@@ -202,12 +203,12 @@ export function printBarcodeLabelsDirect(options: DirectPrintOptions): void {
       const svg = generateBarcodeSVGString(lbl.code_barres);
       return `
       <div class="sticker">
-        ${showStoreName ? `<div class="store-name">${storeName || 'Boutique'}</div>` : ''}
-        ${showProductName ? `<div class="product-name">${lbl.nom}</div>` : ''}
-        ${lbl.varianteLabel ? `<div class="variant-name">${lbl.varianteLabel}</div>` : ''}
+        ${showStoreName ? `<div class="store-name">${echapper(storeName || 'Boutique')}</div>` : ''}
+        ${showProductName ? `<div class="product-name">${echapper(lbl.nom)}</div>` : ''}
+        ${lbl.varianteLabel ? `<div class="variant-name">${echapper(lbl.varianteLabel)}</div>` : ''}
         <div class="barcode-box">
           ${svg}
-          <div class="barcode-num">${lbl.code_barres}</div>
+          <div class="barcode-num">${echapper(lbl.code_barres)}</div>
         </div>
         ${showPrice ? `<div class="price">${Math.round(lbl.prix).toLocaleString('fr-FR')} F</div>` : ''}
       </div>
