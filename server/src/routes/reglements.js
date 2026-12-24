@@ -23,7 +23,7 @@ reglementsRouter.get('/', async (req, res) => {
 // pas repris de ce que le client aurait pu envoyer.
 reglementsRouter.post('/', async (req, res) => {
   const body = req.body || {};
-  if (!body.client_id || !body.montant || body.montant <= 0 || !body.type) {
+  if (!body.client_id || typeof body.montant !== 'number' || !(body.montant > 0) || !body.type) {
     return res.status(400).json({ error: 'client_id, montant (> 0) et type sont requis.' });
   }
 
@@ -32,7 +32,7 @@ reglementsRouter.post('/', async (req, res) => {
       const clientRows = await client.query('select * from clients where id=$1 for update', [body.client_id]);
       if (clientRows.rows.length === 0) throw Object.assign(new Error('Client introuvable.'), { status: 404 });
       const detteAvant = Number(clientRows.rows[0].total_dette) || 0;
-      const detteApres = Math.max(0, detteAvant - Number(body.montant));
+      const detteApres = Math.max(0, Math.round((detteAvant - body.montant) * 100) / 100);
 
       await client.query('update clients set total_dette=$1 where id=$2', [detteApres, body.client_id]);
 
@@ -44,12 +44,12 @@ reglementsRouter.post('/', async (req, res) => {
          returning *`,
         [
           body.client_id,
-          body.client_nom || clientRows.rows[0].nom,
+          clientRows.rows[0].nom,
           body.montant,
           body.mode_paiement || 'especes',
-          body.vendeur_id ?? null,
-          body.vendeur_nom ?? null,
-          body.vendeur_identifiant ?? null,
+          req.callerPersonnel.id,
+          req.callerPersonnel.nom,
+          req.callerPersonnel.identifiant,
           body.zone_id ?? null,
           body.vente_id ?? null,
           detteAvant,

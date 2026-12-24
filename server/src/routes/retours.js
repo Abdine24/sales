@@ -1,5 +1,5 @@
 import { Router } from 'express';
-
+import { arrondiQuantite, formatQuantite, messageQuantite, montantLigne, quantiteValide } from '../unites.js';
 
 export const retoursRouter = Router();
 
@@ -22,7 +22,7 @@ const lineKey = (produitId, variantId) => `${produitId}|${variantId || ''}`;
 // tel quel du navigateur :
 //   - la vente doit exister, et chaque article retourné doit en faire partie ;
 //   - quantité retournée ≤ quantité vendue − quantités déjà retournées (tous retours confondus) ;
-//   - montant = quantités × prix unitaire de la vente ;
+//   - montant = quantités × prix unitaire de la vente, arrondi au franc comme à la vente ;
 //   - client = celui de la vente ;
 //   - la dette n'est réduite qu'à hauteur de ce que CETTE vente avait laissé à payer (moins les
 //     retours déjà déduits) — le reste est remboursé par le mode choisi. Avant, un retour sur
@@ -37,7 +37,7 @@ retoursRouter.post('/', async (req, res) => {
     return res.status(400).json({ error: "Un retour doit être rattaché à la vente d'origine." });
   }
   for (const [index, ligne] of lignes.entries()) {
-    if (!Number.isInteger(ligne?.produit_id) || !Number.isInteger(ligne.quantite) || ligne.quantite <= 0) {
+    if (!Number.isInteger(ligne?.produit_id) || typeof ligne.quantite !== 'number' || !(ligne.quantite > 0)) {
       return res.status(400).json({ error: `Ligne ${index + 1} : produit ou quantité invalide.` });
     }
   }
@@ -51,15 +51,15 @@ retoursRouter.post('/', async (req, res) => {
       if (!vente) throw httpError(404, 'Vente introuvable.');
 
       const { rows: lignesVente } = await client.query(
-        'select produit_id, variant_id, produit_nom, variante, quantite, prix_unitaire from lignes_vente where vente_id=$1 order by id asc',
+        'select produit_id, variant_id, produit_nom, variante, quantite, unite, prix_unitaire from lignes_vente where vente_id=$1 order by id asc',
         [vente.id]
       );
       const vendu = new Map(); // clé -> { quantite, prix (de la 1re ligne), produit_nom, variante }
       for (const l of lignesVente) {
         const key = lineKey(l.produit_id, l.variant_id);
         const entry = vendu.get(key);
-        if (entry) entry.quantite += l.quantite;
-        else vendu.set(key, { quantite: l.quantite, prix: Number(l.prix_unitaire), produit_nom: l.produit_nom, variante: l.variante });
+        if (entry) entry.quantite = arrondiQuantite(entry.quantite + l.quantite);
+        else vendu.set(key, { quantite: l.quantite, unite: l.unite, prix: Number(l.prix_unitaire), produit_nom: l.produit_nom, variante: l.variante });
       }
 
       const { rows: retoursPrecedents } = await client.query('select lignes from retours where vente_id=$1', [vente.id]);
@@ -67,7 +67,7 @@ retoursRouter.post('/', async (req, res) => {
       for (const r of retoursPrecedents) {
         for (const l of r.lignes || []) {
           const key = lineKey(l.produit_id, l.variant_id);
-          dejaRetourne.set(key, (dejaRetourne.get(key) || 0) + (Number(l.quantite) || 0));
+          dejaRetourne.set(key, arrondiQuantite((dejaRetourne.get(key) || 0) + (Number(l.quantite) || 0)));
         }
       }
 
@@ -75,7 +75,7 @@ retoursRouter.post('/', async (req, res) => {
       const demandees = new Map();
       for (const ligne of lignes) {
         const key = lineKey(ligne.produit_id, ligne.variant_id);
-        demandees.set(key, (demandees.get(key) || 0) + ligne.quantite);
+        demandees.set(key, arrondiQuantite((demandees.get(key) || 0) + ligne.quantite));
       }
       const lignesRetour = [];
       let montantCents = 0;
@@ -83,10 +83,12 @@ retoursRouter.post('/', async (req, res) => {
         const v = vendu.get(key);
         const [produitId, variantId] = key.split('|');
         if (!v) throw httpError(400, "Un des articles retournés ne fait pas partie de cette vente.");
-        const restant = v.quantite - (dejaRetourne.get(key) || 0);
+        const nom = v.variante ? `${v.produit_nom} (${v.variante})` : v.produit_nom;
+        if (!quantiteValide(quantite, v.unite)) throw httpError(400, `« ${nom} » : ${messageQuantite(v.unite)}`);
+        const dejaRendu = dejaRetourne.get(key) || 0;
+        const restant = arrondiQuantite(v.quantite - dejaRendu);
         if (quantite > restant) {
-          const nom = v.variante ? `${v.produit_nom} (${v.variante})` : v.produit_nom;
-          throw httpError(409, `Retour impossible pour « ${nom} » : ${restant} unité(s) encore retournable(s) sur cette vente.`);
+          throw httpError(409, `Retour impossible pour « ${nom} » : ${formatQuantite(restant, v.unite)} encore retournable sur cette vente.`);
         }
         lignesRetour.push({
           produit_id: Number(produitId),
@@ -94,9 +96,12 @@ retoursRouter.post('/', async (req, res) => {
           produit_nom: v.produit_nom,
           variante: v.variante ?? undefined,
           quantite,
+          unite: v.unite,
           prix_unitaire: v.prix,
         });
-        montantCents += Math.round(quantite * toCents(v.prix));
+        // Différence de deux montants arrondis plutôt que l'arrondi de la différence : rendre un
+        // article en plusieurs fois rembourse exactement ce qui a été payé, au franc près.
+        montantCents += toCents(montantLigne(dejaRendu + quantite, v.prix) - montantLigne(dejaRendu, v.prix));
       }
       const montantTotal = fromCents(montantCents);
 
@@ -107,9 +112,9 @@ retoursRouter.post('/', async (req, res) => {
         const produit = rows[0];
         if (ligne.variant_id && produit.variantes_detaillees) {
           const variantes = produit.variantes_detaillees.map((v) =>
-            v.id === ligne.variant_id ? { ...v, stock: v.stock + ligne.quantite } : v
+            v.id === ligne.variant_id ? { ...v, stock: arrondiQuantite(v.stock + ligne.quantite) } : v
           );
-          const stockTotal = variantes.reduce((sum, v) => sum + v.stock, 0);
+          const stockTotal = arrondiQuantite(variantes.reduce((sum, v) => sum + v.stock, 0));
           await client.query('update produits set variantes_detaillees=$1, stock=$2 where id=$3', [
             JSON.stringify(variantes), stockTotal, produit.id,
           ]);
@@ -130,7 +135,7 @@ retoursRouter.post('/', async (req, res) => {
           date, vente.id, vente.client_id ?? null, vente.client_nom ?? null,
           JSON.stringify(lignesRetour), montantTotal, body.mode_remboursement,
           body.motif, body.commentaire ?? null, body.zone_id ?? null,
-          body.vendeur_id ?? null, body.vendeur_nom ?? null,
+          req.callerPersonnel.id, req.callerPersonnel.nom,
         ]
       );
 
@@ -162,8 +167,8 @@ retoursRouter.post('/', async (req, res) => {
                returning *`,
               [
                 date, vente.client_id, vente.client_nom || clientRows[0].nom, fromCents(deductionCents),
-                body.mode_remboursement, body.vendeur_id ?? null, body.vendeur_nom ?? null,
-                body.vendeur_identifiant ?? null, body.zone_id ?? null, vente.id,
+                body.mode_remboursement, req.callerPersonnel.id, req.callerPersonnel.nom,
+                req.callerPersonnel.identifiant, body.zone_id ?? null, vente.id,
                 fromCents(detteAvantCents), detteApres, note,
               ]
             );

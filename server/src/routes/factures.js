@@ -29,7 +29,7 @@ async function loadVenteData(pool, venteId) {
   const vente = venteRows[0];
 
   const { rows: lignes } = await pool.query(
-    `select produit_nom as nom, variante, quantite, prix_unitaire from lignes_vente where vente_id=$1 order by id asc`,
+    `select produit_nom as nom, variante, quantite, unite, prix_unitaire from lignes_vente where vente_id=$1 order by id asc`,
     [venteId]
   );
 

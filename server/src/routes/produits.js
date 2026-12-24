@@ -1,22 +1,65 @@
 import { Router } from 'express';
+import { UNITE_PAR_DEFAUT, UNITES, arrondiQuantite, estUnite, quantiteValide } from '../unites.js';
 
 export const produitsRouter = Router();
 
-const toRow = (p) => ({
-  nom: p.nom,
-  prix: p.prix ?? 0,
-  cout_achat_unitaire: p.cout_achat_unitaire ?? null,
-  stock: p.stock ?? 0,
-  code_barres: p.code_barres ?? null,
-  categorie: p.categorie ?? null,
-  min_stock: p.min_stock ?? 0,
-  image_url: p.image_url ?? null,
-  variantes: p.variantes ? JSON.stringify(p.variantes) : null,
-  is_variable: Boolean(p.is_variable),
-  attributs: p.attributs ? JSON.stringify(p.attributs) : null,
-  variantes_detaillees: p.variantes_detaillees ? JSON.stringify(p.variantes_detaillees) : null,
-  zone_id: p.zone_id ?? null,
+const badRequest = (message) => Object.assign(new Error(message), { status: 400 });
+const texte = (value, max) => (value == null ? null : String(value).trim().slice(0, max) || null);
+
+const montantOuNull = (value, champ) => {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw badRequest(`${champ} invalide.`);
+  return value;
+};
+
+const stockValide = (value, unite, champ) => {
+  const quantite = value ?? 0;
+  if (!quantiteValide(quantite, unite, { zero: true })) {
+    throw badRequest(
+      UNITES[unite].decimales === 0
+        ? `${champ} : un nombre entier est attendu pour un produit vendu à la pièce.`
+        : `${champ} : nombre invalide (${UNITES[unite].decimales} chiffres après la virgule au maximum).`
+    );
+  }
+  return arrondiQuantite(quantite);
+};
+
+const json = (value) => (value == null ? null : JSON.stringify(value));
+
+// Variantes d'un produit. `actuelles` : celles déjà en base. Leur stock n'est JAMAIS repris du
+// formulaire : il n'évolue que par une vente, un retour, un achat ou un ajustement. Sinon,
+// enregistrer une fiche ouverte avant une vente remettait en stock ce qui venait d'être vendu.
+function lireVariantes(variantes, unite, actuelles = []) {
+  if (!Array.isArray(variantes)) return null;
+  const enBase = new Map(actuelles.map((v) => [v.id, v]));
+  const vues = new Set();
+  return variantes.map((v, index) => {
+    if (!v || typeof v.id !== 'string' || !v.id || vues.has(v.id)) throw badRequest(`Variante ${index + 1} invalide.`);
+    vues.add(v.id);
+    const existante = enBase.get(v.id);
+    return {
+      id: v.id,
+      attributs: v.attributs && typeof v.attributs === 'object' ? v.attributs : {},
+      prix: existante?.prix ?? montantOuNull(v.prix, `Prix de la variante ${index + 1}`) ?? 0,
+      stock: existante
+        ? stockValide(existante.stock, unite, `Stock de la variante ${index + 1}`)
+        : stockValide(v.stock, unite, `Stock de la variante ${index + 1}`),
+      cout_achat_unitaire: montantOuNull(v.cout_achat_unitaire, `Prix d'achat de la variante ${index + 1}`) ?? undefined,
+      code_barres: texte(v.code_barres, 80) ?? undefined,
+      image_url: v.image_url || undefined,
+    };
+  });
+}
+
+const totalStock = (variantes) => arrondiQuantite(variantes.reduce((sum, v) => sum + v.stock, 0));
+
+// Le prix d'achat (donc la marge) ne concerne pas un caissier : il n'est pas envoyé du tout,
+// plutôt que simplement masqué à l'écran.
+const sansCouts = ({ cout_achat_unitaire, ...p }) => ({
+  ...p,
+  variantes_detaillees: p.variantes_detaillees?.map(({ cout_achat_unitaire: _cout, ...v }) => v) ?? p.variantes_detaillees,
 });
+const pourRole = (req, rows) => (req.callerPersonnel?.role === 'caissier' ? rows.map(sansCouts) : rows);
 
 // GET /produits — liste complète, filtrable par zone (?zone_id=)
 produitsRouter.get('/', async (req, res) => {
@@ -27,54 +70,96 @@ produitsRouter.get('/', async (req, res) => {
     params.push(zone_id);
     where = `where zone_id = $${params.length}`;
   }
-  const { rows } = await req.tenantPool.query(
-    `select * from produits ${where} order by nom asc`,
-    params
-  );
-  res.json(rows);
+  const { rows } = await req.tenantPool.query(`select * from produits ${where} order by nom asc`, params);
+  res.json(pourRole(req, rows));
 });
 
-// POST /produits — création
+// POST /produits — création. Le prix de vente n'est pas demandé : il se saisit à la vente, et la
+// caisse garde le dernier prix pratiqué dans `prix` (voir ventes.js).
 produitsRouter.post('/', async (req, res) => {
-  const row = toRow(req.body || {});
-  if (!row.nom || !row.nom.trim()) {
-    return res.status(400).json({ error: 'Le nom du produit est requis.' });
-  }
+  const p = req.body || {};
+  const nom = texte(p.nom, 200);
+  if (!nom) throw badRequest('Le nom du produit est requis.');
+  const unite = p.unite ?? UNITE_PAR_DEFAUT;
+  if (!estUnite(unite)) throw badRequest('Unité de vente inconnue.');
+
+  const variantes = p.is_variable ? lireVariantes(p.variantes_detaillees, unite) : null;
   const { rows } = await req.tenantPool.query(
     `insert into produits
-      (nom, prix, cout_achat_unitaire, stock, code_barres, categorie, min_stock, image_url,
+      (nom, unite, prix, cout_achat_unitaire, stock, code_barres, categorie, min_stock, image_url,
        variantes, is_variable, attributs, variantes_detaillees, zone_id)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
      returning *`,
     [
-      row.nom, row.prix, row.cout_achat_unitaire, row.stock, row.code_barres, row.categorie,
-      row.min_stock, row.image_url, row.variantes, row.is_variable, row.attributs,
-      row.variantes_detaillees, row.zone_id,
+      nom, unite, montantOuNull(p.prix, 'Prix') ?? 0, montantOuNull(p.cout_achat_unitaire, "Prix d'achat"),
+      variantes?.length ? totalStock(variantes) : stockValide(p.stock, unite, 'Stock'),
+      texte(p.code_barres, 80), texte(p.categorie, 120), stockValide(p.min_stock, unite, "Seuil d'alerte"),
+      p.image_url ?? null, json(p.variantes), Boolean(p.is_variable), json(p.attributs), json(variantes), p.zone_id ?? null,
     ]
   );
   res.status(201).json(rows[0]);
 });
 
-// PUT /produits/:id — mise à jour complète
+// PUT /produits/:id — mise à jour PARTIELLE : seuls les champs envoyés changent. (Avant, tout
+// champ absent était remis à zéro : renommer une catégorie, qui n'envoie que `categorie`,
+// échouait sur le nom manquant.) Le stock envoyé est ignoré, voir lireVariantes ci-dessus.
 produitsRouter.put('/:id', async (req, res) => {
   const id = Number(req.params.id);
-  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identifiant invalide.' });
-  const row = toRow(req.body || {});
-  const { rows } = await req.tenantPool.query(
-    `update produits set
-       nom=$1, prix=$2, cout_achat_unitaire=$3, stock=$4, code_barres=$5, categorie=$6,
-       min_stock=$7, image_url=$8, variantes=$9, is_variable=$10, attributs=$11,
-       variantes_detaillees=$12, zone_id=$13, updated_at=now()
-     where id=$14
-     returning *`,
-    [
-      row.nom, row.prix, row.cout_achat_unitaire, row.stock, row.code_barres, row.categorie,
-      row.min_stock, row.image_url, row.variantes, row.is_variable, row.attributs,
-      row.variantes_detaillees, row.zone_id, id,
-    ]
-  );
-  if (rows.length === 0) return res.status(404).json({ error: 'Produit introuvable.' });
-  res.json(rows[0]);
+  if (!Number.isInteger(id)) throw badRequest('Identifiant invalide.');
+  const p = req.body || {};
+
+  const produit = await req.withTenantTransaction(async (client) => {
+    const { rows } = await client.query('select * from produits where id=$1 for update', [id]);
+    const actuel = rows[0];
+    if (!actuel) throw Object.assign(new Error('Produit introuvable.'), { status: 404 });
+
+    const champs = {};
+    const garder = (nom, valeur) => { if (p[nom] !== undefined) champs[nom] = valeur(); };
+
+    garder('nom', () => {
+      const nom = texte(p.nom, 200);
+      if (!nom) throw badRequest('Le nom du produit est requis.');
+      return nom;
+    });
+    const unite = p.unite ?? actuel.unite;
+    if (!estUnite(unite)) throw badRequest('Unité de vente inconnue.');
+    if (unite !== actuel.unite) {
+      champs.unite = unite;
+      // 2,5 kg en stock ne veulent rien dire à la pièce : il faut d'abord ajuster le stock.
+      if (!quantiteValide(actuel.stock, unite, { zero: true })) {
+        throw badRequest(`Le stock actuel (${actuel.stock}) ne convient pas à cette unité. Ajuste-le d'abord à un nombre entier.`);
+      }
+    }
+    garder('cout_achat_unitaire', () => montantOuNull(p.cout_achat_unitaire, "Prix d'achat"));
+    garder('code_barres', () => texte(p.code_barres, 80));
+    garder('categorie', () => texte(p.categorie, 120));
+    garder('min_stock', () => stockValide(p.min_stock, unite, "Seuil d'alerte"));
+    garder('image_url', () => p.image_url || null);
+    garder('variantes', () => json(p.variantes));
+    garder('attributs', () => json(p.attributs));
+    garder('zone_id', () => p.zone_id ?? null);
+    garder('is_variable', () => Boolean(p.is_variable));
+
+    const estVariable = champs.is_variable ?? actuel.is_variable;
+    if (!estVariable && actuel.is_variable) {
+      champs.variantes_detaillees = null;
+      champs.attributs = null;
+    } else if (estVariable && p.variantes_detaillees !== undefined) {
+      const variantes = lireVariantes(p.variantes_detaillees, unite, actuel.variantes_detaillees || []);
+      champs.variantes_detaillees = json(variantes);
+      if (variantes?.length) champs.stock = totalStock(variantes);
+    }
+
+    const noms = Object.keys(champs);
+    if (noms.length === 0) return actuel;
+    const { rows: maj } = await client.query(
+      `update produits set ${noms.map((c, i) => `${c}=$${i + 1}`).join(',')}, updated_at=now()
+       where id=$${noms.length + 1} returning *`,
+      [...noms.map((c) => champs[c]), id]
+    );
+    return maj[0];
+  });
+  res.json(produit);
 });
 
 // DELETE /produits/:id

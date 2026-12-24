@@ -78,7 +78,10 @@ personnelRouter.post('/', async (req, res) => {
 
   // Bootstrap : le principal est TOUJOURS le compte qui fait la requête — jamais un identifiant
   // Supabase choisi par le client, qui permettrait de rattacher le compte de quelqu'un d'autre.
-  let supabaseUserId = isBootstrap ? req.user.id : body.supabase_user_id || null;
+  // Même règle pour un membre ajouté par un admin : l'identifiant envoyé est ignoré et le compte
+  // toujours créé ici. Sinon, un admin pouvait rattacher à sa boutique le compte d'une AUTRE
+  // boutique, puis en changer le mot de passe (PUT /:id/mot-de-passe).
+  let supabaseUserId = isBootstrap ? req.user.id : null;
   let createdSupabaseUser = false;
   if (!supabaseUserId) {
     if (!body.email || !body.password) {

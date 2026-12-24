@@ -111,14 +111,15 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 3000;
 
 // Rejoue schema.sql (idempotent — CREATE TABLE IF NOT EXISTS / ALTER TABLE ... ADD COLUMN IF
-// NOT EXISTS partout) contre CHAQUE boutique active à chaque démarrage de l'API, pas seulement
+// NOT EXISTS partout) contre CHAQUE boutique, active ou suspendue (sinon elle garderait l'ancien
+// schéma à sa réactivation), à chaque démarrage de l'API, pas seulement
 // au provisioning d'une nouvelle. Sans ça, une évolution du schéma (nouvelle table/colonne,
 // comme `factures`/`facture_sequences` ou `settings.receipt_template_id`) n'existerait que pour
 // les boutiques créées APRÈS le déploiement du changement — toutes les boutiques déjà en place
 // resteraient bloquées sur l'ancien schéma indéfiniment. Une boutique isolée en échec (base
 // injoignable, etc.) ne doit jamais empêcher le démarrage de l'API pour toutes les autres.
 async function migrateExistingTenants() {
-  const { rows: boutiques } = await controlPlanePool.query(`select slug, db_name from boutiques where status='active'`);
+  const { rows: boutiques } = await controlPlanePool.query(`select slug, db_name from boutiques where status in ('active','suspended')`);
   for (const b of boutiques) {
     try {
       await applySchemaToTenant(getTenantPool(b.db_name));
@@ -126,7 +127,7 @@ async function migrateExistingTenants() {
       console.error(`Échec de la migration du schéma pour la boutique "${b.slug}" :`, err);
     }
   }
-  console.log(`Schéma vérifié/mis à jour pour ${boutiques.length} boutique(s) active(s).`);
+  console.log(`Schéma vérifié/mis à jour pour ${boutiques.length} boutique(s).`);
 }
 
 // Rattrapage : les clés du catalogue activées avant la correction de licenceStatus.js n'ont

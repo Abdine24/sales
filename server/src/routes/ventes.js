@@ -1,5 +1,5 @@
 import { Router } from 'express';
-
+import { arrondiQuantite, formatQuantite, messageQuantite, montantLigne, quantiteValide } from '../unites.js';
 
 export const ventesRouter = Router();
 
@@ -19,11 +19,12 @@ ventesRouter.get('/', async (req, res) => {
 // (même pattern que l'ancien accès Dexie, pour limiter la casse pendant la migration).
 ventesRouter.get('/lignes/all', async (req, res) => {
   const { rows } = await req.tenantPool.query('select * from lignes_vente order by id asc');
-  res.json(rows);
+  // Le coût d'achat (donc la marge) n'est pas envoyé à un caissier.
+  res.json(req.callerPersonnel?.role === 'caissier' ? rows.map(({ cout_unitaire, ...l }) => l) : rows);
 });
 
-const insufficientStockError = (nom, dispo) =>
-  Object.assign(new Error(`Stock insuffisant pour « ${nom} » : il reste ${dispo} unité(s).`), { status: 409 });
+const insufficientStockError = (nom, dispo, unite) =>
+  Object.assign(new Error(`Stock insuffisant pour « ${nom} » : il reste ${formatQuantite(dispo, unite)}.`), { status: 409 });
 
 const badRequest = (message) => Object.assign(new Error(message), { status: 400 });
 
@@ -33,18 +34,18 @@ const toCents = (value) => Math.round(Number(value) * 100);
 const fromCents = (cents) => cents / 100;
 const isAmount = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
-// Vérifie et normalise les lignes envoyées par la caisse. Le prix unitaire reste celui envoyé
-// (la boutique peut saisir le prix à la vente, voir settings.saisie_prix_a_la_vente) ; la
-// quantité, elle, doit être un entier strictement positif — une quantité négative AUGMENTAIT
-// le stock en passant la vérification « stock < quantité ».
+// Vérifie et normalise les lignes envoyées par la caisse. Le prix unitaire est celui saisi à la
+// vente ; la quantité doit être strictement positive — une quantité négative AUGMENTAIT le stock
+// en passant la vérification « stock < quantité ». Sa précision (entière à la pièce, décimale en
+// kg, litre ou mètre) dépend du produit : elle est vérifiée plus bas, une fois celui-ci relu.
 function parseLignes(lignes) {
   return lignes.map((ligne, index) => {
     const n = index + 1;
     if (!Number.isInteger(ligne?.produit_id) || ligne.produit_id <= 0) {
       throw badRequest(`Ligne ${n} : produit invalide.`);
     }
-    if (!Number.isInteger(ligne.quantite) || ligne.quantite <= 0) {
-      throw badRequest(`Ligne ${n} : la quantité doit être un nombre entier supérieur à 0.`);
+    if (typeof ligne.quantite !== 'number' || !Number.isFinite(ligne.quantite) || ligne.quantite <= 0) {
+      throw badRequest(`Ligne ${n} : la quantité doit être un nombre supérieur à 0.`);
     }
     if (!isAmount(ligne.prix_unitaire)) {
       throw badRequest(`Ligne ${n} : prix unitaire invalide.`);
@@ -57,8 +58,9 @@ function parseLignes(lignes) {
 // seule transaction Postgres — même logique que l'ancienne transaction Dexie de POS.tsx.
 //
 // Les montants sont recalculés ici à partir des lignes (source de vérité), comme le fait la
-// caisse : total = somme(quantité × prix) − remise, montant payé plafonné au total, reste à
-// payer = total − payé, statut déduit. Seuls la remise et la somme versée viennent du client.
+// caisse : total = somme(quantité × prix, arrondie au franc) − remise, montant payé plafonné au
+// total, reste à payer = total − payé, statut déduit. Seuls la remise et la somme versée
+// viennent du client ; le vendeur est toujours le compte connecté.
 ventesRouter.post('/', async (req, res) => {
   const body = req.body || {};
   if (!Array.isArray(body.lignes) || body.lignes.length === 0) {
@@ -76,7 +78,7 @@ ventesRouter.post('/', async (req, res) => {
   if (!isAmount(remise)) return res.status(400).json({ error: 'Remise invalide.' });
   if (!isAmount(montantVerse)) return res.status(400).json({ error: 'Montant payé invalide.' });
 
-  const sousTotalCents = lignes.reduce((sum, l) => sum + Math.round(l.quantite * toCents(l.prix_unitaire)), 0);
+  const sousTotalCents = lignes.reduce((sum, l) => sum + toCents(montantLigne(l.quantite, l.prix_unitaire)), 0);
   const remiseCents = toCents(remise);
   if (remiseCents > sousTotalCents) {
     return res.status(400).json({ error: 'La remise ne peut pas dépasser le total de la vente.' });
@@ -107,9 +109,17 @@ ventesRouter.post('/', async (req, res) => {
           produitsFrais.set(ligne.produit_id, rows[0]);
         }
         const produit = produitsFrais.get(ligne.produit_id);
+        if (!quantiteValide(ligne.quantite, produit.unite)) {
+          throw badRequest(`« ${produit.nom} » : ${messageQuantite(produit.unite)}`);
+        }
+        // Sans variante précisée, seul le stock total serait diminué : celui des variantes
+        // resterait inchangé et le total faux dès la vente suivante.
+        if (produit.variantes_detaillees?.length && !ligne.variant_id) {
+          throw badRequest(`Choisis la variante de « ${produit.nom} ».`);
+        }
         const variantKey = ligne.variant_id && produit.variantes_detaillees ? ligne.variant_id : '';
         const key = `${ligne.produit_id}|${variantKey}`;
-        demandes.set(key, (demandes.get(key) || 0) + ligne.quantite);
+        demandes.set(key, arrondiQuantite((demandes.get(key) || 0) + ligne.quantite));
       }
       for (const [key, quantite] of demandes) {
         const [produitId, variantId] = key.split('|');
@@ -118,10 +128,10 @@ ventesRouter.post('/', async (req, res) => {
           const variante = produit.variantes_detaillees.find((v) => v.id === variantId);
           if (!variante || variante.stock < quantite) {
             const ligne = lignes.find((l) => l.produit_id === produit.id && l.variant_id === variantId);
-            throw insufficientStockError(`${produit.nom} (${ligne?.variante || variantId})`, variante?.stock ?? 0);
+            throw insufficientStockError(`${produit.nom} (${ligne?.variante || variantId})`, variante?.stock ?? 0, produit.unite);
           }
         } else if (produit.stock < quantite) {
-          throw insufficientStockError(produit.nom, produit.stock);
+          throw insufficientStockError(produit.nom, produit.stock, produit.unite);
         }
       }
 
@@ -134,36 +144,45 @@ ventesRouter.post('/', async (req, res) => {
         [
           venteId, date, body.client_id ?? null, body.client_nom ?? 'Client Passant', fromCents(totalCents),
           body.remise == null ? null : fromCents(remiseCents), fromCents(payeCents), fromCents(resteCents), statut,
-          body.methode_paiement, body.zone_id ?? null, body.vendeur_id ?? null,
-          body.vendeur_nom ?? null, body.vendeur_identifiant ?? null,
+          body.methode_paiement, body.zone_id ?? null, req.callerPersonnel.id,
+          req.callerPersonnel.nom, req.callerPersonnel.identifiant,
         ]
       );
 
-      // 3. Lignes + décrément du stock (JSON pour les variantes, recalcul du total agrégé)
+      // 3. Lignes + décrément du stock (JSON pour les variantes, recalcul du total agrégé).
+      //    `prix` retient le dernier prix pratiqué : la caisse le repropose à la vente suivante.
       for (const ligne of lignes) {
         const produit = produitsFrais.get(ligne.produit_id);
+        const variante = ligne.variant_id && produit.variantes_detaillees?.find((v) => v.id === ligne.variant_id);
+        const dernierPrix = ligne.prix_unitaire > 0 ? ligne.prix_unitaire : null;
         await client.query(
           `insert into lignes_vente
-            (vente_id, produit_id, variant_id, produit_nom, variante, quantite, prix_unitaire, cout_unitaire)
-           values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+            (vente_id, produit_id, variant_id, produit_nom, variante, quantite, unite, prix_unitaire, cout_unitaire)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
           [
-            venteId, ligne.produit_id, ligne.variant_id, ligne.produit_nom ?? produit.nom, ligne.variante ?? null,
-            ligne.quantite, ligne.prix_unitaire, ligne.cout_unitaire ?? produit.cout_achat_unitaire ?? null,
+            venteId, ligne.produit_id, ligne.variant_id, produit.nom, ligne.variante ?? null,
+            ligne.quantite, produit.unite, ligne.prix_unitaire,
+            variante?.cout_achat_unitaire ?? produit.cout_achat_unitaire ?? null,
           ]
         );
 
         if (ligne.variant_id && produit.variantes_detaillees) {
           const variantes = produit.variantes_detaillees.map((v) =>
-            v.id === ligne.variant_id ? { ...v, stock: v.stock - ligne.quantite } : v
+            v.id === ligne.variant_id
+              ? { ...v, stock: arrondiQuantite(v.stock - ligne.quantite), prix: dernierPrix ?? v.prix }
+              : v
           );
-          const stockTotal = variantes.reduce((sum, v) => sum + v.stock, 0);
-          await client.query('update produits set variantes_detaillees=$1, stock=$2 where id=$3', [
-            JSON.stringify(variantes), stockTotal, produit.id,
-          ]);
+          const stockTotal = arrondiQuantite(variantes.reduce((sum, v) => sum + v.stock, 0));
+          await client.query(
+            'update produits set variantes_detaillees=$1, stock=$2, prix=coalesce($3, prix) where id=$4',
+            [JSON.stringify(variantes), stockTotal, dernierPrix, produit.id]
+          );
           produit.variantes_detaillees = variantes; // pour la ligne suivante si même produit
         } else {
-          produit.stock -= ligne.quantite;
-          await client.query('update produits set stock=$1 where id=$2', [produit.stock, produit.id]);
+          produit.stock = arrondiQuantite(produit.stock - ligne.quantite);
+          await client.query('update produits set stock=$1, prix=coalesce($2, prix) where id=$3', [
+            produit.stock, dernierPrix, produit.id,
+          ]);
         }
       }
 
