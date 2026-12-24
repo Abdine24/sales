@@ -84,7 +84,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, personnel }) => 
   // Première ouverture par l'administrateur : on lui demande ce qu'il vend (pièce, kilo, litre,
   // mètre). Modifiable ensuite à tout moment dans Paramètres.
   if (settings && !settings.unites && personnel.role === 'admin') {
-    return <ChoixActivite boutique={settings.nom_site} onTermine={setSettings} />;
+    return <ChoixActivite boutique={settings.nom_site === 'iVente Pro' ? undefined : settings.nom_site} onTermine={setSettings} />;
   }
 
   return (

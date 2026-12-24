@@ -56,10 +56,11 @@ app.use(express.json({ limit: '5mb' }));
 
 // Endpoint public — vérifie juste que l'API et la base de contrôle répondent, pas d'auth
 // requise (utilisé pour le monitoring et par Nginx).
+// `version` : à augmenter quand le site a besoin d'une API plus récente (src/services/api.ts).
 app.get('/health', async (_req, res) => {
   try {
     await controlPlanePool.query('select 1');
-    res.json({ status: 'ok' });
+    res.json({ status: 'ok', version: 2 });
   } catch (err) {
     res.status(503).json({ status: 'db_unreachable' });
   }

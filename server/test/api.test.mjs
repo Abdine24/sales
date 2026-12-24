@@ -493,6 +493,15 @@ describe('sécurité', () => {
     assert.equal((await fetch(`${API}/health`)).status, 200);
   });
 
+  test("l'API annonce sa version et ses en-têtes de sécurité", async () => {
+    const reponse = await fetch(`${API}/health`);
+    // Le site refuse d'écrire si cette version est plus ancienne que la sienne.
+    assert.deepEqual(await reponse.json(), { status: 'ok', version: 2 });
+    assert.equal(reponse.headers.get('x-powered-by'), null);
+    assert.equal(reponse.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(reponse.headers.get('cache-control'), 'no-store');
+  });
+
   test('licence expirée : lecture possible, écriture refusée', async () => {
     await sql('tenant_beta', "update licence set expire_le = now() - interval '1 day'");
     assert.equal((await appel('adminBeta', 'GET', '/produits', undefined, { boutique: 'beta' })).status, 200);
