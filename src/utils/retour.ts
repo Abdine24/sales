@@ -12,6 +12,21 @@ const fenetres: Fenetre[] = [];
 let retoursIgnores = 0;
 let surPage: ((page: string | null) => void) | null = null;
 
+// Entrées laissées par des fenêtres qui viennent de se fermer. Elles ne sont retirées qu'au tour
+// suivant : une fenêtre qui en remplace une autre reprend l'entrée libre, au lieu d'enchaîner
+// un retour (asynchrone) et un ajout qui se croiseraient.
+let entreesLibres = 0;
+const libererEntree = () => {
+  entreesLibres += 1;
+  window.setTimeout(() => {
+    if (entreesLibres === 0) return;
+    const nombre = entreesLibres;
+    entreesLibres = 0;
+    retoursIgnores += 1;
+    window.history.go(-nombre);
+  }, 0);
+};
+
 const pageCourante = (): string | null => window.history.state?.page ?? null;
 
 window.addEventListener('popstate', () => {
@@ -28,22 +43,28 @@ window.addEventListener('popstate', () => {
 export function ouvrirFenetre(fermer: () => void): () => void {
   const fenetre: Fenetre = { fermer };
   fenetres.push(fenetre);
-  window.history.pushState({ page: pageCourante() }, '');
+  if (entreesLibres > 0) entreesLibres -= 1;
+  else window.history.pushState({ page: pageCourante() }, '');
   return () => {
     const index = fenetres.indexOf(fenetre);
-    if (index === -1) return; // déjà fermée par le bouton retour
+    if (index === -1) return; // déjà fermée par le bouton retour ou un changement de page
     fenetres.splice(index, 1);
-    retoursIgnores += 1;
-    window.history.back();
+    libererEntree();
   };
 }
 
 export const pageInitiale = pageCourante;
 
 export function allerPage(page: string, remplacer = false) {
-  if (page === pageCourante()) return;
-  if (remplacer) window.history.replaceState({ page }, '');
-  else window.history.pushState({ page }, '');
+  if (page === pageCourante() && fenetres.length === 0) return;
+  // Changement de page depuis une fenêtre (menu « Plus ») : la page prend la place de la fenêtre.
+  if (remplacer || fenetres.length > 0 || entreesLibres > 0) {
+    if (fenetres.length > 0) fenetres.length = 0;
+    else if (entreesLibres > 0) entreesLibres -= 1;
+    window.history.replaceState({ page }, '');
+  } else {
+    window.history.pushState({ page }, '');
+  }
 }
 
 export function ecouterPage(callback: (page: string | null) => void): () => void {

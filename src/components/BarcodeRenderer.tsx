@@ -1,66 +1,13 @@
 import React, { useMemo } from 'react';
-import { encodeCode128 } from '../utils/barcode';
+import { generateBarcodeSVGString } from '../utils/barcode';
 
-interface BarcodeRendererProps {
-  value: string;
-  height?: number;
-  showText?: boolean;
-  className?: string;
-}
-
-export const BarcodeRenderer: React.FC<BarcodeRendererProps> = ({
-  value,
-  height = 40,
-  showText = true,
-  className = '',
-}) => {
-  const pattern = useMemo(() => {
-    return encodeCode128(value || '000000');
-  }, [value]);
-
-  const totalModules = useMemo(() => {
-    return pattern.split('').reduce((sum, char) => sum + parseInt(char, 10), 0);
-  }, [pattern]);
-
+/** Code-barres dessiné à l'écran, toujours noir sur blanc : en thème sombre il serait illisible. */
+export const BarcodeRenderer: React.FC<{ value: string; className?: string }> = ({ value, className = '' }) => {
+  const svg = useMemo(() => generateBarcodeSVGString(value), [value]);
   return (
-    <div className={`flex flex-col items-center select-none w-full max-w-[190px] mx-auto ${className}`}>
-      <svg
-        viewBox={`0 0 ${totalModules} ${height}`}
-        className="w-full h-8 object-contain"
-        preserveAspectRatio="none"
-        shapeRendering="crispEdges"
-      >
-        {(() => {
-          let currentX = 0;
-          let isBar = true;
-          const rects: React.ReactNode[] = [];
-
-          for (let i = 0; i < pattern.length; i++) {
-            const moduleCount = parseInt(pattern[i], 10);
-
-            if (isBar) {
-              rects.push(
-                <rect
-                  key={i}
-                  x={currentX}
-                  y={0}
-                  width={moduleCount}
-                  height={height}
-                  fill="currentColor"
-                />
-              );
-            }
-            currentX += moduleCount;
-            isBar = !isBar;
-          }
-          return rects;
-        })()}
-      </svg>
-      {showText && (
-        <span className="text-[10px] font-mono tracking-widest text-slate-900 font-extrabold mt-0.5 truncate max-w-full text-center">
-          {value || '000000'}
-        </span>
-      )}
+    <div className={`rounded-lg bg-white p-3 text-center text-black ${className}`}>
+      <div aria-hidden dangerouslySetInnerHTML={{ __html: svg }} />
+      <span className="mt-1 block text-xs">{value}</span>
     </div>
   );
 };

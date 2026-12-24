@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ChevronRight, Search, X } from 'lucide-react';
 
 /** Liste de lignes : pleine largeur au téléphone, encadrée à l'ordinateur. */
@@ -88,6 +88,54 @@ export function Onglets<T extends string>({ options, valeur, onChange, label }: 
           onClick={() => onChange(o.valeur)}
           className={`-mb-px min-h-11 flex-1 whitespace-nowrap border-b-2 px-3 text-sm transition-colors duration-150 md:flex-none md:px-4 ${
             o.valeur === valeur ? 'border-accent font-semibold text-accent-ink' : 'border-transparent font-medium text-ink-muted hover:text-ink'
+          }`}
+        >
+          {o.libelle}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Affiche une longue liste par tranches : tout rendre d'un coup rame sur un petit téléphone.
+ * `cle` change avec les filtres et ramène au début de la liste.
+ */
+export function useSuite<T>(elements: T[], cle: string, pas = 50): { affiches: T[]; suite: React.ReactNode } {
+  const [etat, setEtat] = useState({ cle, nombre: pas });
+  const nombre = etat.cle === cle ? etat.nombre : pas;
+  const restants = elements.length - nombre;
+  return {
+    affiches: restants > 0 ? elements.slice(0, nombre) : elements,
+    suite: restants > 0 && (
+      <button
+        type="button"
+        onClick={() => setEtat({ cle, nombre: nombre + pas })}
+        className="mx-auto flex min-h-11 items-center px-4 text-sm font-semibold text-accent-ink active:opacity-60"
+      >
+        Afficher la suite ({restants})
+      </button>
+    ),
+  };
+}
+
+/** Filtres courts sur une ligne, qui défile au doigt si elle est trop longue. */
+export function Filtres<T extends string>({ options, valeur, onChange, label }: {
+  options: { valeur: T; libelle: string }[];
+  valeur: T;
+  onChange: (valeur: T) => void;
+  label: string;
+}) {
+  return (
+    <div role="group" aria-label={label} className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0">
+      {options.map((o) => (
+        <button
+          key={o.valeur}
+          type="button"
+          aria-pressed={o.valeur === valeur}
+          onClick={() => onChange(o.valeur)}
+          className={`h-10 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors duration-150 md:h-9 ${
+            o.valeur === valeur ? 'border-ink bg-ink text-surface' : 'border-line-strong bg-surface text-ink active:bg-surface-muted'
           }`}
         >
           {o.libelle}

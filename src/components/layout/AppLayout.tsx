@@ -56,11 +56,17 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, personnel }) => 
   };
 
   const reloadSettings = useCallback(() => {
-    apiGet<AppSettings>('/settings').then(setSettings).catch(() => {});
+    apiGet<AppSettings>('/settings')
+      .then((s) => {
+        setSettings(s);
+        // Lu par le bip du scanner (utils/barcode.ts), hors de React.
+        localStorage.setItem('app_sound_enabled', String(s.sound_enabled !== false));
+      })
+      .catch(() => {});
+    apiGet<Zone[]>('/zones').then(setZones).catch(() => {});
   }, []);
 
   useEffect(() => {
-    apiGet<Zone[]>('/zones').then(setZones).catch(() => {});
     reloadSettings();
     window.addEventListener('app-settings-updated', reloadSettings);
     return () => window.removeEventListener('app-settings-updated', reloadSettings);
