@@ -42,6 +42,15 @@ async function loadVenteData(pool, venteId) {
   return { vente, lignes, clientTelephone };
 }
 
+// Réglages de la boutique, avec le logo placé directement dans la facture : l'aller chercher par
+// le réseau ralentit le rendu et peut le bloquer. Un ancien logo hébergé ailleurs garde son adresse.
+async function lireReglages(pool) {
+  const { rows } = await pool.query(`select * from settings where id='principale'`);
+  const settings = rows[0] || null;
+  if (settings?.logo_data) settings.logo_url = `data:${settings.logo_mime || 'image/png'};base64,${settings.logo_data.toString('base64')}`;
+  return settings;
+}
+
 // Alloue/relit le numéro légal de cette facture et incrémente son compteur d'impressions —
 // c'est CE compteur (pas un simple flag) qui détermine "DUPLICATA" : la toute première
 // génération du PDF (juste après la vente, ou le tout premier téléchargement) n'est jamais un
@@ -75,8 +84,7 @@ facturesRouter.get('/apercu.pdf', async (req, res) => {
     return res.status(404).json({ error: 'Modèle introuvable.' });
   }
 
-  const { rows: settingsRows } = await req.tenantPool.query(`select * from settings where id='principale'`);
-  const settings = settingsRows[0] || null;
+  const settings = await lireReglages(req.tenantPool);
 
   const vente = {
     id: 'apercu00',
@@ -119,8 +127,7 @@ facturesRouter.get('/:venteId.pdf', async (req, res) => {
   const data = await loadVenteData(req.tenantPool, venteId);
   if (!data) return res.status(404).json({ error: 'Facture introuvable.' });
 
-  const { rows: settingsRows } = await req.tenantPool.query(`select * from settings where id='principale'`);
-  const settings = settingsRows[0] || null;
+  const settings = await lireReglages(req.tenantPool);
 
   const template = await findTemplate(settings?.receipt_template_id);
   if (!template) {

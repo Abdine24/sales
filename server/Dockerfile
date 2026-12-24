@@ -19,8 +19,9 @@ RUN CHROMIUM_BIN="$(command -v chromium || command -v chromium-browser)" \
     && ln -sf "$CHROMIUM_BIN" /usr/local/bin/chromium-for-puppeteer
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chromium-for-puppeteer
 
-COPY package.json ./
-RUN npm install --omit=dev
+# `npm ci` installe exactement les versions testées, celles de package-lock.json.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
 COPY src ./src
 

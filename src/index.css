@@ -428,155 +428,114 @@ input[type="date"]::-webkit-datetime-edit-year-field:focus {
    ========================================================================== */
 .print-receipt {
   display: none;
+  color: #000;
 }
 
-@page {
-  size: A4;
-  margin: 14mm;
+/* Rendu hors de l'écran le temps de mesurer sa longueur (src/utils/ticket.ts). */
+.print-receipt.mesure {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: -9999px;
 }
 
-/* Page nommée pour le format thermique 80 mm */
-@page thermique {
-  size: 80mm auto;
-  margin: 3mm;
+.receipt-body {
+  width: 72mm;
+  margin: 0 auto;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.receipt-head {
+  text-align: center;
+  margin-bottom: 6px;
+}
+
+.receipt-head h1 {
+  font-size: 1.25em;
+  font-weight: 800;
+  margin: 0 0 2px;
+}
+
+.receipt-logo {
+  max-height: 64px;
+  max-width: 60%;
+  margin: 0 auto 4px;
+  object-fit: contain;
+}
+
+.receipt-muted {
+  margin: 0;
+  font-size: 0.85em;
+  color: #333;
+}
+
+.receipt-sep {
+  border-top: 1px dashed #000;
+  margin: 6px 0;
+}
+
+.receipt-meta > div,
+.receipt-lines li > div,
+.receipt-totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.receipt-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.receipt-lines li {
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+  break-inside: avoid;
+}
+
+.receipt-lines span {
+  white-space: nowrap;
+}
+
+.receipt-total-line {
+  font-weight: 800;
+  font-size: 1.1em;
+  border-top: 1px solid #000;
+  padding-top: 3px;
+  margin-top: 3px;
+}
+
+.receipt-due {
+  font-weight: 700;
+}
+
+.receipt-foot {
+  text-align: center;
+  margin-top: 8px;
+}
+
+.receipt-foot p {
+  margin: 2px 0;
 }
 
 @media print {
-  /* On masque l'application, on ne montre que le reçu */
-  body > #root {
+  /* On ne montre que le ticket : ni l'application, ni les fenêtres ouvertes par-dessus. */
+  body > *:not(.print-receipt, iframe) {
     display: none !important;
   }
 
+  /* Noir sur blanc même depuis le thème sombre, marges comprises. */
   html,
   body {
+    min-height: 0 !important;
+    overflow: visible !important;
     background: #fff !important;
+    color-scheme: light !important;
   }
 
   .print-receipt {
-    display: block !important;
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    color: #000;
-    font-family: 'Inter', sans-serif;
-  }
-
-  .print-receipt[data-format="thermique"] {
-    page: thermique;
-  }
-
-  .receipt-body {
-    margin: 0 auto;
-    color: #000;
-  }
-
-  .receipt-thermique {
-    width: 72mm;
-    font-size: 11px;
-    line-height: 1.35;
-  }
-
-  .receipt-a4 {
-    width: 100%;
-    max-width: 180mm;
-    font-size: 12px;
-  }
-
-  .receipt-head {
-    text-align: center;
-    margin-bottom: 6px;
-  }
-
-  .receipt-head h1 {
-    font-size: 1.25em;
-    font-weight: 800;
-    margin: 0 0 2px;
-  }
-
-  .receipt-logo {
-    max-height: 64px;
-    max-width: 60%;
-    margin: 0 auto 4px;
-    object-fit: contain;
-  }
-
-  .receipt-muted {
-    margin: 0;
-    font-size: 0.85em;
-    color: #333;
-  }
-
-  .receipt-sep {
-    border-top: 1px dashed #000;
-    margin: 6px 0;
-  }
-
-  .receipt-meta > div,
-  .receipt-totals > div {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .receipt-lines {
-    width: 100%;
-    border-collapse: collapse;
-  }
-
-  .receipt-lines th,
-  .receipt-lines td {
-    text-align: right;
-    padding: 2px 0;
-    vertical-align: top;
-  }
-
-  .receipt-lines th:first-child,
-  .receipt-lines td:first-child {
-    text-align: left;
-  }
-
-  .receipt-lines thead th {
-    border-bottom: 1px solid #000;
-    font-size: 0.85em;
-  }
-
-  .receipt-total-line {
-    font-weight: 800;
-    font-size: 1.1em;
-    border-top: 1px solid #000;
-    padding-top: 3px;
-    margin-top: 3px;
-  }
-
-  .receipt-due {
-    font-weight: 700;
-  }
-
-  .receipt-foot {
-    text-align: center;
-    margin-top: 8px;
-  }
-
-  .receipt-foot p {
-    margin: 2px 0;
-  }
-
-  /* Impression planches et rouleaux de codes-barres */
-  #printable-barcode-sheet {
-    display: grid !important;
-    width: 100% !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    background: transparent !important;
-    box-shadow: none !important;
-  }
-
-  .barcode-sticker {
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-    border: 1px solid #999 !important;
-    background: #fff !important;
-    color: #000 !important;
+    display: block;
   }
 }

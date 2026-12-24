@@ -56,8 +56,8 @@ async function getBrowser() {
 //
 // Un modèle est du HTML déposé par le propriétaire, rendu ici, à l'intérieur du réseau du
 // serveur : il ne doit pouvoir ni exécuter de script, ni appeler une autre adresse (base de
-// données, services internes). Seuls passent les contenus embarqués et `imagesAutorisees` (le
-// logo de la boutique).
+// données, services internes). Seuls passent les contenus embarqués et `imagesAutorisees` (un
+// ancien logo hébergé ailleurs).
 export async function htmlToPdf(html, imagesAutorisees = []) {
   const autorisees = new Set(imagesAutorisees.filter((u) => URL.canParse(u || '')).map((u) => new URL(u).href));
   const browser = await getBrowser();
@@ -73,7 +73,12 @@ export async function htmlToPdf(html, imagesAutorisees = []) {
         (requete.resourceType() === 'image' && requete.redirectChain().length === 0 && autorisees.has(url));
       (permise ? requete.continue() : requete.abort()).catch(() => {});
     });
-    await page.setContent(html, { waitUntil: 'networkidle0' });
+    // « load » attend les images. Une image qui ne répond pas ne doit pas empêcher d'imprimer : au
+    // bout de 8 secondes, la facture part sans elle.
+    await page.setContent(html, { waitUntil: 'load', timeout: 8000 }).catch((err) => {
+      if (err.name !== 'TimeoutError') throw err;
+      console.warn('Facture rendue sans attendre toutes ses images.');
+    });
     await page.evaluateHandle('document.fonts.ready');
     const pdfBytes = await page.pdf({
       format: 'A4',

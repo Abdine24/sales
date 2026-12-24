@@ -16,7 +16,8 @@ const IF_BLOCK_RE = /<!--\s*IF_([A-Z0-9_]+)\s*-->([\s\S]*?)<!--\s*\/IF_\1\s*-->/
 
 function formatCfa(value) {
   const rounded = Math.round(value || 0);
-  return `${rounded.toLocaleString('fr-FR')} F`;
+  // Espace insécable ordinaire : l'espace fine de « fr-FR » se lit à peine une fois imprimée.
+  return `${rounded.toLocaleString('fr-FR').replace(/\u202f/g, '\u00a0')}\u00a0F`;
 }
 
 export function escapeHtml(value) {

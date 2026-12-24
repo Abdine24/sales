@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Download, MessageCircle, Printer } from 'lucide-react';
 import type { AppSettings, Vente } from '../db/db';
 import { generateReceiptPdf, printReceiptA4, type InvoiceItem } from '../utils/pdfInvoice';
+import { imprimerTicket } from '../utils/ticket';
 import { openWhatsAppReceipt } from '../utils/whatsapp';
 import { ReceiptPrint } from './ReceiptPrint';
 import { Button } from './ui/Button';
@@ -40,11 +41,11 @@ export const ActionsRecu: React.FC<ActionsRecuProps> = ({ vente, lignes, clientN
       setEnvoi(null);
     }
   };
-  const imprimer = () => (format === 'a4' ? executer('impression', 'Impression impossible', () => printReceiptA4(document)) : window.print());
+  const imprimer = () => (format === 'a4' ? executer('impression', 'Impression impossible', () => printReceiptA4(document)) : imprimerTicket());
 
   return (
     <div>
-      <ReceiptPrint format={format} settings={settings} data={{ ref: vente.id, ...vente, client_nom: clientNom ?? vente.client_nom, lignes, regenere: duplicata }} />
+      <ReceiptPrint settings={settings} data={{ ref: vente.id, ...vente, client_nom: clientNom ?? vente.client_nom, lignes, regenere: duplicata }} />
       {avecFacture && (
         <div className="mb-2">
           <Choix label="Format du reçu" valeur={format} onChange={setFormat} options={[{ valeur: 'thermique', libelle: 'Ticket' }, { valeur: 'a4', libelle: 'Facture A4' }]} />
