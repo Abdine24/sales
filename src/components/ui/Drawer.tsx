@@ -27,7 +27,7 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, title, children
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={onClose}
-            className="fixed inset-0 bg-slate-950/50"
+            className="fixed inset-0 bg-black/45"
           />
 
           <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
@@ -51,7 +51,7 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, title, children
                   type="button"
                   onClick={onClose}
                   aria-label="Fermer"
-                  className="touch-target md:min-w-9 md:min-h-9 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors"
+                  className="touch-target md:min-w-9 md:min-h-9 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-surface-muted active:bg-surface-muted transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>

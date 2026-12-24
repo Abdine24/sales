@@ -2,6 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { AppSettings } from '../db/db';
 import { formatCfa } from '../utils/currency';
+import { formatQuantite, montantLigne } from '../utils/unites';
 
 export type ReceiptFormat = 'thermique' | 'a4';
 
@@ -9,6 +10,7 @@ export interface ReceiptLine {
   nom: string;
   variante?: string;
   quantite: number;
+  unite?: string | null;
   prix_unitaire: number;
 }
 
@@ -46,8 +48,7 @@ const paiementLabel = (methode?: string) => {
  * (voir `.print-receipt` dans index.css).
  */
 export const ReceiptPrint: React.FC<Props> = ({ data, format, settings }) => {
-  const sousTotal = data.lignes.reduce((sum, l) => sum + l.prix_unitaire * l.quantite, 0);
-  const nbArticles = data.lignes.reduce((sum, l) => sum + l.quantite, 0);
+  const sousTotal = data.lignes.reduce((sum, l) => sum + montantLigne(l.quantite, l.prix_unitaire), 0);
 
   const showLogo = settings?.ticket_show_logo !== false;
   const showVendeur = settings?.ticket_show_vendeur !== false;
@@ -92,9 +93,9 @@ export const ReceiptPrint: React.FC<Props> = ({ data, format, settings }) => {
             {data.lignes.map((l, i) => (
               <tr key={i}>
                 <td>{l.nom}{l.variante ? ` (${l.variante})` : ''}</td>
-                <td>{l.quantite}</td>
+                <td>{formatQuantite(l.quantite, l.unite)}</td>
                 <td>{formatCfa(l.prix_unitaire)}</td>
-                <td>{formatCfa(l.prix_unitaire * l.quantite)}</td>
+                <td>{formatCfa(montantLigne(l.quantite, l.prix_unitaire))}</td>
               </tr>
             ))}
           </tbody>
@@ -103,13 +104,13 @@ export const ReceiptPrint: React.FC<Props> = ({ data, format, settings }) => {
         <div className="receipt-sep" />
 
         <div className="receipt-totals">
-          <div><span>Sous-total ({nbArticles} art.)</span><span>{formatCfa(sousTotal)}</span></div>
+          <div><span>Sous-total ({data.lignes.length} {data.lignes.length > 1 ? 'articles' : 'article'})</span><span>{formatCfa(sousTotal)}</span></div>
           {data.remise ? <div><span>Remise</span><span>- {formatCfa(data.remise)}</span></div> : null}
           <div className="receipt-total-line"><span>TOTAL</span><span>{formatCfa(data.total)}</span></div>
           <div><span>Payé</span><span>{formatCfa(data.montant_paye)}</span></div>
           {data.reste_a_payer > 0
             ? <div className="receipt-due"><span>Reste à payer</span><span>{formatCfa(data.reste_a_payer)}</span></div>
-            : <div><span>Rendu</span><span>{formatCfa(Math.max(0, data.montant_paye - data.total))}</span></div>}
+            : null}
         </div>
 
         <div className="receipt-sep" />

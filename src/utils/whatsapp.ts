@@ -1,5 +1,6 @@
 import { AppSettings, Vente, Reglement } from '../db/db';
 import { formatCfa } from './currency';
+import { formatQuantite, montantLigne, uniteDe } from './unites';
 import { generateDebtReceiptA4Pdf, generateReceiptPdf, InvoiceItem } from './pdfInvoice';
 
 /**
@@ -33,8 +34,8 @@ export function formatProductsList(lignes: InvoiceItem[]): string {
   return lignes
     .map((l) => {
       const varSuffix = l.variante ? ` (${l.variante})` : '';
-      const totalLigne = l.prix_unitaire * l.quantite;
-      return `* ${l.quantite}x ${l.nom}${varSuffix} : ${formatCfa(totalLigne)} (${formatCfa(l.prix_unitaire)}/unité)`;
+      const { symbole } = uniteDe(l.unite);
+      return `* ${formatQuantite(l.quantite, l.unite)} ${symbole ? 'de ' : 'x '}${l.nom}${varSuffix} : ${formatCfa(montantLigne(l.quantite, l.prix_unitaire))} (${formatCfa(l.prix_unitaire)}${symbole ? `/${symbole}` : " l'unité"})`;
     })
     .join('\n');
 }
@@ -46,7 +47,7 @@ function greetingFor(date: string | Date): string {
 }
 
 /**
- * Génère le texte élégant du reçu pour WhatsApp avec support des balises {client}, {produit}, {total}, etc.
+ * Génère le texte du reçu pour WhatsApp avec support des balises {client}, {produit}, {total}, etc.
  */
 export function generateWhatsAppReceiptText({
   vente,
@@ -91,18 +92,20 @@ export function generateWhatsAppReceiptText({
       customized = customized.replace(/\{produits?\}/gi, formattedProducts);
     } else {
       // Sinon, on concatène proprement les produits et totaux
-      customized += `\n\n📦 *DÉTAIL DE VOS ARTICLES :*\n${formattedProducts}\n\n💰 *TOTAL RÉGLÉ : ${totalFormatted}*`;
+      customized += `\n\n*Vos articles*\n${formattedProducts}\n\n*Total : ${totalFormatted}*`;
     }
 
-    // Mention du PDF joint
-    customized += `\n\n📎 _Veuillez trouver ci-joint votre facture officielle A4 (PDF)._`;
+    // Le lien WhatsApp ne peut pas porter de fichier : la facture est envoyée à part.
+    if (settings?.receipt_template_id) customized += `
+
+Votre facture PDF suit ce message.`;
     if (settings?.telephone) {
-      customized += `\n📞 Service client : ${settings.telephone}`;
+      customized += `\nService client : ${settings.telephone}`;
     }
 
     return (
-      `🧾 *FACTURE / REÇU - ${storeName.toUpperCase()}*\n` +
-      `📅 Date : ${dateStr} | Réf : #${ref}\n\n` +
+      `*FACTURE / REÇU - ${storeName.toUpperCase()}*\n` +
+      `Date : ${dateStr} | Réf : #${ref}\n\n` +
       customized
     );
   }
@@ -128,7 +131,7 @@ export function generateWhatsAppReceiptText({
   if (settings?.telephone) {
     footerSection += `Contact : ${settings.telephone}\n`;
   }
-  footerSection += `\nVotre facture complète au format PDF A4 est en pièce jointe.\n`;
+  if (settings?.receipt_template_id) footerSection += `\nVotre facture PDF suit ce message.\n`;
   footerSection += `Merci pour votre fidélité et à très bientôt chez ${storeName} !`;
 
   return (
@@ -206,15 +209,15 @@ export function generateDebtReceiptText({ reglement, settings }: WhatsAppDebtRec
       ? 'Virement'
       : 'Espèces';
 
-  let text = `🧾 *${isRetour ? 'REÇU DE REMBOURSEMENT' : 'ACCUSÉ DE RÈGLEMENT'} - ${storeName.toUpperCase()}*\n`;
-  text += `📅 Date : ${dateStr}\n`;
-  text += `🔖 Réf : #${ref}\n\n`;
+  let text = `*${isRetour ? 'REÇU DE REMBOURSEMENT' : 'ACCUSÉ DE RÈGLEMENT'} - ${storeName.toUpperCase()}*\n`;
+  text += `Date : ${dateStr}\n`;
+  text += `Réf : #${ref}\n\n`;
   text += `Bonjour *${reglement.client_nom}*,\n\n`;
   text += isRetour
     ? `Nous vous confirmons le remboursement de *${formatCfa(reglement.montant)}* sur votre dossier.\n\n`
     : `Nous accusons bonne réception de votre versement de *${formatCfa(reglement.montant)}* sur votre compte client.\n\n`;
 
-  text += `💵 *DÉTAIL DU RÈGLEMENT :*\n`;
+  text += `*DÉTAIL DU RÈGLEMENT :*\n`;
   text += `• Montant : *${formatCfa(reglement.montant)}*\n`;
   text += `• Mode : ${modeLabel}\n`;
   if (reglement.vendeur_nom) {
@@ -231,10 +234,9 @@ export function generateDebtReceiptText({ reglement, settings }: WhatsAppDebtRec
   }
 
   text += `\n━━━━━━━━━━━━━━━━━━━━━\n`;
-  if (settings?.slogan) text += `📍 _${settings.slogan}_\n`;
-  if (settings?.telephone) text += `📞 Contact : ${settings.telephone}\n`;
-  text += `\n📎 _Votre reçu officiel A4 (PDF) est en pièce jointe._\n`;
-  text += `Merci pour votre confiance et à bientôt chez *${storeName}* ! ✨`;
+  if (settings?.slogan) text += `_${settings.slogan}_\n`;
+  if (settings?.telephone) text += `Contact : ${settings.telephone}\n`;
+  text += `Merci pour votre confiance et à bientôt chez *${storeName}* ! `;
 
   return text;
 }

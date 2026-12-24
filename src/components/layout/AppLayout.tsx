@@ -1,45 +1,54 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Sidebar, NavPage } from './Sidebar';
 import { BottomNav } from './BottomNav';
-import { Topbar, ThemeMode } from './Topbar';
-import { useOnlineStatus } from '../../hooks/useOnlineStatus';
-import { canAccess, firstAllowedPage, roleLabel } from '../../services/localAuth';
+import { Topbar } from './Topbar';
+import { titrePage } from './navItems';
+import { canAccess, firstAllowedPage } from '../../services/localAuth';
 import { signOutSupabase } from '../../services/supabaseAuth';
 import type { Personnel, AppSettings, Zone } from '../../db/db';
 import { apiGet } from '../../services/api';
-import { applyAppFont } from '../../utils/appFont';
+import { appliquerTheme, lireTheme, type ThemeMode } from '../../utils/theme';
+import { allerPage, ecouterPage, pageInitiale } from '../../utils/retour';
+import { ActionsPageContext } from '../ui/PageHeader';
+import { ChoixActivite } from '../ChoixActivite';
 
 interface AppLayoutProps {
   personnel: Personnel;
   children: (props: {
     currentPage: NavPage;
     setCurrentPage: (page: NavPage) => void;
-    searchQuery: string;
     activeZoneId: number | null;
   }) => React.ReactNode;
 }
 
 export const AppLayout: React.FC<AppLayoutProps> = ({ children, personnel }) => {
-  const [currentPage, setCurrentPage] = useState<NavPage>(() => firstAllowedPage(personnel) as NavPage);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Après un rechargement, on revient sur la même page (gardée dans l'historique du navigateur).
+  const [currentPage, setPage] = useState<NavPage>(() => {
+    const precedente = pageInitiale();
+    return (precedente && canAccess(personnel, precedente) ? precedente : firstAllowedPage(personnel)) as NavPage;
+  });
   const [zones, setZones] = useState<Zone[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [activeZoneId, setActiveZoneId] = useState<number | null>(personnel.role === 'gerant' ? personnel.zone_id || null : null);
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
-    let saved: string | null = null;
-    try {
-      saved = localStorage.getItem('app-theme-mode');
-    } catch {
-      // Stockage indisponible (navigation privée) : on suit le thème du système.
-    }
-    if (saved === 'light' || saved === 'dark' || saved === 'contrast') return saved;
-    // L'ancien thème « Émeraude » a été retiré : ses utilisateurs passent au thème sombre.
-    if (saved === 'emerald') return 'dark';
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  });
+  const [theme, setTheme] = useState<ThemeMode>(lireTheme);
+  const [actions, setActions] = useState<HTMLElement | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const premierePage = useRef(currentPage);
 
-  const { isOnline } = useOnlineStatus();
+  const setCurrentPage = useCallback((page: NavPage) => {
+    if (!canAccess(personnel, page)) return;
+    // Toucher l'onglet déjà ouvert remonte en haut de la page, comme dans une application native.
+    mainRef.current?.scrollTo({ top: 0 });
+    allerPage(page);
+    setPage(page);
+  }, [personnel]);
+
+  useEffect(() => {
+    allerPage(premierePage.current, true);
+    return ecouterPage((page) => {
+      if (page && canAccess(personnel, page)) setPage(page as NavPage);
+    });
+  }, [personnel]);
 
   const handleLogout = async () => {
     await signOutSupabase();
@@ -58,84 +67,48 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, personnel }) => 
   }, [reloadSettings]);
 
   useEffect(() => {
-    if (settings?.nom_site) {
-      document.title = `${settings.nom_site} - Gestion de Vente & Caisse`;
-    }
-  }, [settings?.nom_site]);
+    document.title = settings?.nom_site ? `${titrePage(currentPage)} · ${settings.nom_site}` : 'iVente Pro';
+  }, [settings?.nom_site, currentPage]);
 
-  // Police d'affichage de la boutique (Paramètres) — appliquée sur tous ses appareils
-  useEffect(() => {
-    if (settings) applyAppFont(settings.police_affichage || 'arial');
-  }, [settings]);
+  const changerTheme = (nouveau: ThemeMode) => {
+    appliquerTheme(nouveau, true);
+    setTheme(nouveau);
+  };
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('app-theme-mode', themeMode);
-    } catch {
-      // Préférence non mémorisée, sans conséquence.
-    }
-    const root = document.documentElement;
-    root.classList.remove('dark', 'theme-emerald', 'theme-contrast');
-    // Chaque thème ne fait que redéfinir les jetons de couleur (voir index.css).
-    if (themeMode === 'dark') root.classList.add('dark');
-    if (themeMode === 'contrast') root.classList.add('theme-contrast');
-  }, [themeMode]);
+  // Première ouverture par l'administrateur : on lui demande ce qu'il vend (pièce, kilo, litre,
+  // mètre). Modifiable ensuite à tout moment dans Paramètres.
+  if (settings && !settings.unites && personnel.role === 'admin') {
+    return <ChoixActivite boutique={settings.nom_site} onTermine={setSettings} />;
+  }
 
   return (
-    // h-[100dvh] plutôt que h-screen : sur mobile, 100vh inclut la barre d'URL
-    // rétractable du navigateur, ce qui fait dépasser le bas de l'app sous
-    // l'écran tant que la barre est visible. dvh suit la hauteur réellement
-    // visible.
-    // Les encoches latérales (paysage sur iPhone) sont absorbées ici, une seule
-    // fois pour toute l'app : le conteneur racine n'a aucun padding propre, donc
-    // aucun risque d'écraser celui d'un écran. Vaut 0 partout ailleurs.
-    <div className="flex h-[100dvh] overflow-hidden bg-canvas text-ink font-sans pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
-      {/* Navigation latérale — masquée sur mobile, où la barre d'onglets du bas
-          prend le relais (voir BottomNav) : 256px de menu sur un écran de 375px
-          ne laisserait pas de place au contenu. */}
+    // 100dvh et non 100vh : la hauteur suit la barre d'adresse rétractable du navigateur.
+    // Les encoches latérales (paysage) sont absorbées ici, une fois pour toute l'application.
+    <div className="flex h-[100dvh] overflow-hidden bg-canvas pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] font-sans text-ink">
       <div className="hidden md:flex">
-        <Sidebar
-          currentPage={currentPage}
-          onNavigate={(page) => {
-            if (canAccess(personnel, page)) setCurrentPage(page);
-          }}
-          role={personnel.role}
-          collapsed={sidebarCollapsed}
-          onToggle={() => setSidebarCollapsed((collapsed) => !collapsed)}
-          settings={settings}
-          isOnline={isOnline}
-        />
+        <Sidebar currentPage={currentPage} onNavigate={setCurrentPage} role={personnel.role} settings={settings} />
       </div>
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar
-          isOnline={isOnline}
-          onQuickSale={() => setCurrentPage('pos')}
-          themeMode={themeMode}
-          setThemeMode={setThemeMode}
-          userLabel={personnel.username}
-          userEmail={roleLabel(personnel.role)}
+          titre={titrePage(currentPage)}
+          onActionsRef={setActions}
+          personnel={personnel}
+          theme={theme}
+          onTheme={changerTheme}
           onLogout={handleLogout}
           zones={zones}
           activeZoneId={activeZoneId}
           onZoneChange={(zoneId) => personnel.role === 'admin' && setActiveZoneId(zoneId)}
-          canSelectAll={personnel.role === 'admin'}
-          settings={settings}
         />
-
-        <main className="scroll-area flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3 sm:p-6 space-y-4 sm:space-y-6 pb-bottom-nav">
-          {children({ currentPage, setCurrentPage, searchQuery, activeZoneId })}
+        <main ref={mainRef} className="scroll-area min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4 pb-bottom-nav md:space-y-6 md:p-6">
+          <ActionsPageContext.Provider value={actions}>
+            {children({ currentPage, setCurrentPage, activeZoneId })}
+          </ActionsPageContext.Provider>
         </main>
       </div>
 
-      <BottomNav
-        currentPage={currentPage}
-        onNavigate={(page) => {
-          if (canAccess(personnel, page)) setCurrentPage(page);
-        }}
-        role={personnel.role}
-      />
+      <BottomNav currentPage={currentPage} onNavigate={setCurrentPage} role={personnel.role} />
     </div>
   );
 };

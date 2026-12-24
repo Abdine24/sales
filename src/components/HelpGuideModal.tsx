@@ -1,57 +1,27 @@
 import React from 'react';
-import { Store, KeyRound, Users, Package, ShoppingCart, Wallet } from 'lucide-react';
 import { Modal } from './ui/Modal';
 
-const STEPS = [
-  {
-    icon: Store,
-    title: '1. Créer ta boutique',
-    text: "Depuis l'écran d'accueil, indique le nom de ta boutique — une adresse en ligne rien qu'à toi (ex: taboutique.azanga.tech) est créée automatiquement.",
-  },
-  {
-    icon: KeyRound,
-    title: '2. Activer ton compte',
-    text: "Sur cette nouvelle adresse, clique sur \"Activer une nouvelle licence\", renseigne tes informations et une clé de licence (l'essai gratuit de 7 jours suffit pour commencer). Un code de vérification t'est envoyé par email.",
-  },
-  {
-    icon: Users,
-    title: '3. Ajouter ton équipe',
-    text: "Dans Personnel, ajoute tes employés (caissiers, gérants) — c'est toi, l'administrateur, qui choisis leur mot de passe. Ils n'ont pas besoin de créer leur propre compte.",
-  },
-  {
-    icon: Package,
-    title: '4. Ajouter tes produits',
-    text: "Dans Stock, ajoute tes produits avec leur prix de vente et leur prix d'achat (important pour calculer ton bénéfice réel) — simples ou avec variantes (couleur, taille...).",
-  },
-  {
-    icon: ShoppingCart,
-    title: '5. Encaisser une vente',
-    text: 'La Caisse (POS) te permet de scanner ou chercher un produit, encaisser en espèces/mobile money/virement, et imprimer ou envoyer le reçu par WhatsApp.',
-  },
-  {
-    icon: Wallet,
-    title: '6. Suivre tes finances',
-    text: 'Le Tableau de bord et Ventes te montrent ton chiffre d\'affaires, ton bénéfice réel, et tes créances clients à recouvrer.',
-  },
+const ETAPES = [
+  { titre: 'Créer la boutique', texte: "Donne-lui un nom : elle reçoit sa propre adresse, par exemple taboutique.azanga.tech. C'est ce lien que ton équipe ouvrira." },
+  { titre: 'Choisir comment tu vends', texte: 'À la pièce, au kilo, au litre ou au mètre. Tu peux en choisir plusieurs, et changer plus tard dans Paramètres.' },
+  { titre: 'Ajouter les produits', texte: "Dans Stock, écris le nom du produit et la quantité que tu as. Le prix de vente n'est pas demandé ici." },
+  { titre: 'Vendre', texte: 'Dans Caisse, touche un produit, écris la quantité et le prix, puis encaisse. Le stock se met à jour tout seul.' },
+  { titre: 'Vendre à crédit', texte: "Si le client ne paie pas tout, choisis son nom : la somme restante s'ajoute à sa dette dans Clients." },
+  { titre: "Ajouter l'équipe", texte: "Dans Personnel, crée un compte par employé et choisis son mot de passe. Un caissier voit la caisse, les ventes et les clients." },
 ];
 
 export const HelpGuideModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => (
-  <Modal isOpen={isOpen} onClose={onClose} title="Comment utiliser iVente Pro" maxWidth="2xl">
-    <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-1">
-      {STEPS.map((step) => (
-        <div key={step.title} className="flex gap-3.5 p-3.5 rounded-xl bg-slate-500/5 border border-slate-200/50 dark:border-white/10">
-          <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-            <step.icon className="w-4.5 h-4.5" />
-          </div>
+  <Modal isOpen={isOpen} onClose={onClose} title="Comment ça marche" maxWidth="lg">
+    <ol className="space-y-5">
+      {ETAPES.map((etape, i) => (
+        <li key={etape.titre} className="flex gap-3">
+          <span className="w-5 shrink-0 text-base font-semibold text-ink-muted">{i + 1}.</span>
           <div>
-            <h3 className="font-semibold text-sm text-slate-900 dark:text-white">{step.title}</h3>
-            <p className="text-sm text-slate-600 dark:text-slate-300 mt-0.5">{step.text}</p>
+            <h3 className="text-base font-semibold text-ink">{etape.titre}</h3>
+            <p className="mt-0.5 text-base text-ink-muted sm:text-sm">{etape.texte}</p>
           </div>
-        </div>
+        </li>
       ))}
-      <p className="text-xs text-slate-500 text-center pt-1">
-        Une question précise ? Contacte-nous via WhatsApp (lien en bas de l'écran de connexion).
-      </p>
-    </div>
+    </ol>
   </Modal>
 );

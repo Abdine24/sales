@@ -7,6 +7,7 @@ export interface InvoiceItem {
   nom: string;
   variante?: string;
   quantite: number;
+  unite?: string | null;
   prix_unitaire: number;
 }
 
@@ -37,7 +38,7 @@ function downloadBlob(blob: Blob, filename: string) {
 // une facture A4 vient TOUJOURS d'un modèle ajouté depuis la Console Propriétaire.
 export const AUCUN_MODELE_MESSAGE =
   "Aucun modèle de facture n'est configuré pour cette boutique. " +
-  'Choisissez-en un dans Réglages → Templates de reçus.';
+  "Choisis-en un dans Paramètres, rubrique Reçus et factures.";
 
 // Récupère le PDF de la facture, rendu CÔTÉ SERVEUR par Puppeteer/Chromium à partir du modèle
 // choisi (voir server/src/routes/factures.js) : texte vectoriel réel, pagination native,

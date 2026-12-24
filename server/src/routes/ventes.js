@@ -26,6 +26,7 @@ ventesRouter.get('/lignes/all', async (req, res) => {
 const insufficientStockError = (nom, dispo, unite) =>
   Object.assign(new Error(`Stock insuffisant pour « ${nom} » : il reste ${formatQuantite(dispo, unite)}.`), { status: 409 });
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const badRequest = (message) => Object.assign(new Error(message), { status: 400 });
 
 // Montants en centimes entiers pour les calculs (numeric(12,2) en base) : évite les écarts
@@ -94,7 +95,9 @@ ventesRouter.post('/', async (req, res) => {
 
   try {
     const result = await req.withTenantTransaction(async (client) => {
-      const venteId = crypto.randomUUID();
+      // Identifiant proposé par la caisse, le même à chaque nouvelle tentative : si la réponse
+      // s'est perdue (réseau mobile), renvoyer la vente ne l'enregistre pas une deuxième fois.
+      const venteId = UUID.test(body.id) ? body.id : crypto.randomUUID();
       const date = new Date().toISOString();
 
       // 1. Verrouille et vérifie le stock de tous les produits concernés avant toute écriture.
@@ -120,6 +123,18 @@ ventesRouter.post('/', async (req, res) => {
         const variantKey = ligne.variant_id && produit.variantes_detaillees ? ligne.variant_id : '';
         const key = `${ligne.produit_id}|${variantKey}`;
         demandes.set(key, arrondiQuantite((demandes.get(key) || 0) + ligne.quantite));
+      }
+      // Relue après le verrouillage des produits : deux envois simultanés passent l'un après l'autre.
+      if (UUID.test(body.id)) {
+        const { rows: deja } = await client.query(
+          'select v.*, f.numero from ventes v left join factures f on f.vente_id=v.id where v.id=$1',
+          [venteId]
+        );
+        if (deja[0]) {
+          const { numero, ...vente } = deja[0];
+          const { rows: lignesDeja } = await client.query('select * from lignes_vente where vente_id=$1', [venteId]);
+          return { vente, lignes: lignesDeja, client_total_dette: null, numero_facture: numero };
+        }
       }
       for (const [key, quantite] of demandes) {
         const [produitId, variantId] = key.split('|');

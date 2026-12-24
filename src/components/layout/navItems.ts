@@ -1,11 +1,11 @@
 import {
-  LayoutDashboard,
-  ShoppingBag,
+  ChartNoAxesColumn,
+  Calculator,
   Package,
   Users,
   Truck,
   Tags,
-  UserCog,
+  IdCard,
   Settings,
   Receipt,
 } from 'lucide-react';
@@ -21,19 +21,19 @@ export interface NavItem {
   icon: ComponentType<{ className?: string }>;
 }
 
-// Une icône = un sens : Clients (Users) et Personnel (UserCog) ne partagent plus la même
-// icône, et Paramètres a enfin une roue crantée.
 const ITEMS: Record<NavPage, NavItem> = {
-  dashboard: { id: 'dashboard', label: 'Tableau de bord', short: 'Accueil', icon: LayoutDashboard },
-  pos: { id: 'pos', label: 'Caisse', short: 'Caisse', icon: ShoppingBag },
-  ventes: { id: 'ventes', label: 'Ventes et retours', short: 'Ventes', icon: Receipt },
-  stock: { id: 'stock', label: 'Stock et produits', short: 'Stock', icon: Package },
-  clients: { id: 'clients', label: 'Clients et créances', short: 'Clients', icon: Users },
-  fournisseurs: { id: 'fournisseurs', label: 'Fournisseurs', short: 'Fournis.', icon: Truck },
-  categories: { id: 'categories', label: 'Catégories et variantes', short: 'Catégories', icon: Tags },
-  personnel: { id: 'personnel', label: 'Personnel', short: 'Personnel', icon: UserCog },
-  settings: { id: 'settings', label: 'Paramètres', short: 'Réglages', icon: Settings },
+  dashboard: { id: 'dashboard', label: 'Tableau de bord', short: 'Bilan', icon: ChartNoAxesColumn },
+  pos: { id: 'pos', label: 'Caisse', short: 'Caisse', icon: Calculator },
+  ventes: { id: 'ventes', label: 'Ventes', short: 'Ventes', icon: Receipt },
+  stock: { id: 'stock', label: 'Stock', short: 'Stock', icon: Package },
+  clients: { id: 'clients', label: 'Clients', short: 'Clients', icon: Users },
+  fournisseurs: { id: 'fournisseurs', label: 'Fournisseurs', short: 'Fournisseurs', icon: Truck },
+  categories: { id: 'categories', label: 'Catégories', short: 'Catégories', icon: Tags },
+  personnel: { id: 'personnel', label: 'Personnel', short: 'Personnel', icon: IdCard },
+  settings: { id: 'settings', label: 'Paramètres', short: 'Paramètres', icon: Settings },
 };
+
+export const titrePage = (page: NavPage) => ITEMS[page].label;
 
 /** Ordre de la sidebar : la hiérarchie logique du menu. */
 export const SIDEBAR_ORDER: NavItem[] = (

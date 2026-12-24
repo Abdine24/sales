@@ -1,11 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, KeyRound, ShieldAlert, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { Licence } from '../db/db';
-import { apiGet, ApiError } from '../services/api';
+import { apiGet } from '../services/api';
 import { evaluateLicenceStatus } from '../utils/license';
 import { renewLicence } from '../services/localAuth';
 import { useAuth } from '../hooks/useAuth';
+import { getPlatformConfig, buildWhatsappUrl } from '../services/platformConfig';
+import { dateLongue } from '../utils/dates';
+import { EcranMessage } from './EcranMessage';
 import { Button } from './ui/Button';
+import { CHAMP, Champ } from './ui/Champ';
 
 // Bloque l'accès à l'app si la licence de la boutique est absente ou expirée. Rendu à
 // l'intérieur d'AuthGate : arriver jusqu'ici suppose déjà une session valide, donc pas besoin
@@ -16,6 +20,12 @@ export const LicenceGate: React.FC<{ children: React.ReactNode }> = ({ children 
   const [cle, setCle] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [contact, setContact] = useState<string | null>(null);
+  useEffect(() => {
+    getPlatformConfig().then((c) => {
+      if (c.whatsapp_number) setContact(buildWhatsappUrl(c.whatsapp_number, 'Bonjour, je voudrais renouveler mon abonnement iVente Pro.'));
+    });
+  }, []);
   // Bannière d'expiration imminente masquée pour le reste de la session une fois fermée —
   // pas besoin de la re-proposer à chaque clic dans l'app, juste à chaque nouvelle ouverture.
   const [bannerDismissed, setBannerDismissed] = useState(false);
@@ -35,8 +45,8 @@ export const LicenceGate: React.FC<{ children: React.ReactNode }> = ({ children 
   // Chargement initial : affichage du loader au lieu d'un écran blanc
   if (licence === undefined) {
     return (
-      <div className="min-h-[100dvh] bg-slate-100 dark:bg-slate-950 flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+      <div role="status" aria-label="Chargement" className="flex min-h-[100dvh] items-center justify-center bg-canvas">
+        <div className="h-7 w-7 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
       </div>
     );
   }
@@ -54,22 +64,12 @@ export const LicenceGate: React.FC<{ children: React.ReactNode }> = ({ children 
     return (
       <>
         {showBanner && (
-          <div className="bg-amber-500 text-white px-4 py-2 flex items-center justify-center gap-3 text-xs sm:text-sm font-semibold relative">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>
-              {status.daysRemaining === 1
-                ? 'Ta licence expire demain !'
-                : `Ta licence expire dans ${status.daysRemaining} jours`}
-              {status.expireLe && ` (le ${new Date(status.expireLe).toLocaleDateString('fr-FR')})`} — pense à la
-              renouveler dans Réglages pour éviter une coupure.
+          <div className="flex items-center justify-center gap-2 bg-warning-soft py-1 pl-4 pr-1 text-sm text-warning safe-top">
+            <span className="flex-1 sm:flex-none">
+              Ton abonnement se termine {status.expireLe ? `le ${dateLongue(status.expireLe)}` : 'bientôt'}. Renouvelle-le dans Paramètres.
             </span>
-            <button
-              type="button"
-              onClick={() => setBannerDismissed(true)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-white/80 hover:text-white transition-colors"
-              title="Masquer pour cette session"
-            >
-              <X className="w-4 h-4" />
+            <button type="button" onClick={() => setBannerDismissed(true)} aria-label="Masquer" className="touch-target flex items-center justify-center">
+              <X className="h-5 w-5" />
             </button>
           </div>
         )}
@@ -89,71 +89,44 @@ export const LicenceGate: React.FC<{ children: React.ReactNode }> = ({ children 
       setCle('');
       await reloadLicence();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Clé de licence invalide.');
+      setError(err instanceof Error ? err.message : 'Cette clé est incorrecte.');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-[100dvh] bg-slate-100 dark:bg-slate-950 flex items-center justify-center p-6">
-      <div className="w-full max-w-md glass-card p-8 rounded-xl shadow-xl border border-slate-200/80 dark:border-white/10">
-        <div className="flex items-center gap-3.5 mb-6">
-          <div className="w-12 h-12 rounded-xl bg-rose-500/10 flex items-center justify-center text-rose-500 shrink-0">
-            <ShieldAlert className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Licence expirée</h1>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-              L'abonnement de cette boutique est arrivé à échéance{status.expireLe ? ` le ${new Date(status.expireLe).toLocaleDateString('fr-FR')}` : ''}.
-            </p>
-          </div>
-        </div>
-
-        <p className="text-sm text-slate-600 dark:text-slate-300 mb-5">
-          Toutes les données restent en sécurité en local. Saisis une nouvelle clé de licence pour
-          continuer à utiliser la caisse et le stock.
-        </p>
-
-        {/* Pas d'essai gratuit ici : il ne se propose qu'une fois, à l'activation initiale
-            d'une boutique (voir AuthGate.tsx) — un compte qui arrive jusqu'à cet écran en a
-            forcément déjà eu un (ou n'y a jamais eu droit), donc seule une clé payante a du
-            sens pour renouveler. */}
-        {/* Seul un administrateur peut activer une clé (vérifié aussi par le serveur, voir
-            server/src/index.js) : les autres rôles sont invités à le prévenir. */}
-        {personnel?.role !== 'admin' ? (
-          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 text-sm font-semibold">
-            Préviens l'administrateur de la boutique : lui seul peut saisir la nouvelle clé de licence.
-          </div>
-        ) : (
-        <form onSubmit={submitRenewal} className="space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide block">Nouvelle clé de licence</label>
-            <div className="relative">
-              <KeyRound className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-500" />
+    <EcranMessage titre="L'abonnement est terminé">
+      <p>
+        Il s'est arrêté{status.expireLe ? ` le ${dateLongue(status.expireLe)}` : ''}. Toutes les données de la boutique sont conservées.
+      </p>
+      {personnel?.role !== 'admin' ? (
+        <p className="mt-4">Préviens l'administrateur : lui seul peut saisir une nouvelle clé.</p>
+      ) : (
+        <form onSubmit={submitRenewal} className="mt-6 space-y-5">
+          <Champ label="Nouvelle clé de licence" erreur={error || null}>
+            {(id) => (
               <input
+                id={id}
                 required
-                autoFocus
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
                 value={cle}
                 onChange={(e) => setCle(e.target.value)}
                 placeholder="IVTE-0030-XXXXXXXX-XXXXXXXX"
-                className="w-full glass-input pl-10 pr-4 py-3 rounded-xl text-sm text-slate-900 dark:text-white font-mono uppercase"
+                className={`${CHAMP} uppercase`}
               />
-            </div>
-          </div>
-
-          {error && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold">
-              {error}
-            </div>
+            )}
+          </Champ>
+          <Button type="submit" size="lg" className="w-full" loading={submitting}>{submitting ? 'Vérification…' : 'Réactiver la boutique'}</Button>
+          {contact && (
+            <a href={contact} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center justify-center text-base font-medium text-accent-ink">
+              Demander une clé sur WhatsApp
+            </a>
           )}
-
-          <Button type="submit" size="lg" className="w-full" disabled={submitting} icon={<KeyRound className="w-4 h-4" />}>
-            {submitting ? 'Vérification...' : 'Activer cette clé'}
-          </Button>
         </form>
-        )}
-      </div>
-    </div>
+      )}
+    </EcranMessage>
   );
 };

@@ -10,6 +10,8 @@ interface ModalProps {
   onClose: () => void;
   title: string;
   children: React.ReactNode;
+  /** Actions collées en bas de la fenêtre, toujours visibles. */
+  footer?: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl';
 }
 
@@ -18,6 +20,7 @@ export const Modal: React.FC<ModalProps> = ({
   onClose,
   title,
   children,
+  footer,
   maxWidth = 'md',
 }) => {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -56,7 +59,7 @@ export const Modal: React.FC<ModalProps> = ({
             exit={{ opacity: 0, transition: { duration: 0.15 } }}
             transition={{ duration: 0.2 }}
             onClick={onClose}
-            className="fixed inset-0 bg-slate-950/50"
+            className="fixed inset-0 bg-black/45"
           />
 
           <motion.div
@@ -81,7 +84,7 @@ export const Modal: React.FC<ModalProps> = ({
             onDragEnd={(_, info) => {
               if (shouldDismissSheet(info.offset.y, info.velocity.y)) onClose();
             }}
-            className={`relative w-full ${maxWidthClass} bg-surface border border-line rounded-t-xl sm:rounded-xl px-4 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-6 shadow-xl z-10 overflow-hidden focus:outline-none max-h-[92dvh] sm:max-h-none flex flex-col`}
+            className={`relative w-full ${maxWidthClass} bg-surface rounded-t-2xl sm:rounded-2xl px-4 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-6 shadow-xl z-10 overflow-hidden focus:outline-none max-h-[92dvh] sm:max-h-none flex flex-col`}
           >
             {/* Poignée — mobile uniquement : on la tire vers le bas pour fermer. */}
             <div
@@ -92,7 +95,7 @@ export const Modal: React.FC<ModalProps> = ({
             </div>
 
             <div
-              className="flex items-center justify-between gap-2 pb-3 sm:pb-4 border-b border-line mb-4 sm:mb-5 shrink-0"
+              className="flex items-center justify-between gap-2 pb-3 sm:pb-4 shrink-0"
               onPointerDown={(e) => {
                 if (isMobile && !(e.target as HTMLElement).closest('button')) dragControls.start(e);
               }}
@@ -104,7 +107,7 @@ export const Modal: React.FC<ModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Fermer"
-                className="touch-target md:min-w-9 md:min-h-9 flex items-center justify-center shrink-0 rounded-lg text-ink-muted hover:text-ink hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors"
+                className="touch-target md:min-w-9 md:min-h-9 flex items-center justify-center shrink-0 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-muted active:bg-surface-muted transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -112,7 +115,8 @@ export const Modal: React.FC<ModalProps> = ({
 
             {/* Le contenu défile, pas la feuille entière : l'en-tête et sa croix restent
                 atteignables en permanence. */}
-            <div className="scroll-area flex-1 min-h-0 overflow-y-auto sm:max-h-[80vh] pr-1">{children}</div>
+            <div className="scroll-area flex-1 min-h-0 overflow-y-auto sm:max-h-[78vh] -mx-4 px-4 sm:-mx-6 sm:px-6">{children}</div>
+            {footer && <div className="shrink-0 pt-4">{footer}</div>}
           </motion.div>
         </div>
       )}

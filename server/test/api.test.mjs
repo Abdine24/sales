@@ -301,6 +301,15 @@ describe('montants', () => {
     assert.equal(ligne.produit_nom, 'Lampe');
   });
 
+  test("renvoyer la même vente ne l'enregistre qu'une fois", async () => {
+    const p = await creerProduit({ nom: 'Pain', stock: 10 });
+    const id = crypto.randomUUID();
+    const reponses = await Promise.all([1, 2, 3].map(() => vendre([{ produit_id: p.id, quantite: 6, prix_unitaire: 150 }], { id })));
+    assert.deepEqual(reponses.map((r) => r.status), [201, 201, 201]);
+    assert.equal(new Set(reponses.map((r) => r.data.numero_facture)).size, 1);
+    assert.equal((await lireProduit(p.id)).stock, 4);
+  });
+
   test('deux ventes simultanées ne survendent pas', async () => {
     const p = await creerProduit({ nom: 'Dernier', unite: 'kg', stock: 1 });
     const statuts = (await Promise.all(Array.from({ length: 6 }, () => vendre([{ produit_id: p.id, quantite: 0.4, prix_unitaire: 100 }])))).map((r) => r.status);

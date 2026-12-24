@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react';
+import { CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import { Modal } from './Modal';
 import { Button } from './Button';
 
@@ -48,9 +48,9 @@ const TOAST_ICON: Record<ToastType, React.ElementType> = {
 };
 
 const TOAST_ICON_STYLE: Record<ToastType, string> = {
-  success: 'text-emerald-600 dark:text-emerald-400',
-  error: 'text-rose-600 dark:text-rose-400',
-  info: 'text-blue-600 dark:text-blue-400',
+  success: 'text-success',
+  error: 'text-danger',
+  info: 'text-accent-ink',
 };
 
 const TOAST_DURATION = 4000;
@@ -173,21 +173,10 @@ export const DialogProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       >
         {state && (
           <div className="space-y-5">
-            <div className="flex gap-3">
-              <div
-                className={`shrink-0 p-2 rounded-xl h-fit ${
-                  danger ? 'bg-rose-500/10 text-rose-500' : 'bg-blue-500/10 text-blue-500'
-                }`}
-              >
-                {danger ? <AlertTriangle className="w-5 h-5" /> : <Info className="w-5 h-5" />}
-              </div>
-              <div className="text-sm text-slate-600 dark:text-slate-300 pt-1">
-                {state.options.message}
-              </div>
-            </div>
-            <div className="flex justify-end gap-3">
+            <div className="text-base text-ink-muted">{state.options.message}</div>
+            <div className="flex gap-3 sm:justify-end [&>button]:flex-1 sm:[&>button]:flex-none">
               {isConfirm && (
-                <Button variant="ghost" onClick={() => settle(false)}>
+                <Button variant="secondary" onClick={() => settle(false)}>
                   {state.options.cancelLabel ?? 'Annuler'}
                 </Button>
               )}

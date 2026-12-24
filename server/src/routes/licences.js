@@ -21,7 +21,7 @@ const activationLimiter = simpleRateLimit({ windowMs: 60_000, max: 60 }); // 60/
 // personnel.js). Renouveler une licence expirée se fait après connexion (LicenceGate.tsx).
 licencesRouter.get('/activation', activationLimiter, async (req, res) => {
   const { rows } = await req.tenantPool.query('select 1 from personnel where principal=true limit 1');
-  res.json({ activee: rows.length > 0 });
+  res.json({ activee: rows.length > 0, nom: req.boutique?.nom ?? null });
 });
 
 licencesRouter.post('/valider', validateLimiter, (req, res) => {

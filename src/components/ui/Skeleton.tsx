@@ -3,13 +3,13 @@ import React from 'react';
 /** Bloc gris de la forme du contenu à venir. Pulsation lente (supprimée si l'utilisateur
  *  demande moins d'animations, voir index.css). */
 export const Skeleton: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <div aria-hidden className={`animate-pulse rounded-md bg-slate-200/80 dark:bg-slate-800 ${className}`} />
+  <div aria-hidden className={`animate-pulse rounded-md bg-line ${className}`} />
 );
 
 type Variant = 'dashboard' | 'pos' | 'list' | 'form' | 'cards';
 
 const Header = () => (
-  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+  <div className="hidden md:flex items-end justify-between gap-4">
     <div className="space-y-2">
       <Skeleton className="h-7 w-56" />
       <Skeleton className="h-4 w-72 max-w-full" />

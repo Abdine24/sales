@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { ouvrirFenetre } from '../../utils/retour';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -6,7 +7,7 @@ const FOCUSABLE =
 /**
  * Comportement commun à toutes les fenêtres superposées (modale, feuille mobile, panneau
  * latéral) : défilement de la page bloqué, Échap ferme, Tab reste piégé dans la fenêtre, le
- * focus va au premier élément à l'ouverture et revient à son point de départ à la fermeture.
+ * focus entre dans la fenêtre à l'ouverture (sur l'élément `data-focus-initial` s'il y en a un) et revient à son point de départ à la fermeture.
  */
 export function useDialogBehavior(
   isOpen: boolean,
@@ -15,6 +16,12 @@ export function useDialogBehavior(
 ) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  // Le bouton retour du téléphone ferme la fenêtre au lieu de quitter l'application.
+  useEffect(() => {
+    if (!isOpen) return;
+    return ouvrirFenetre(() => onCloseRef.current());
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -33,8 +40,8 @@ export function useDialogBehavior(
     const focusTimer = window.setTimeout(() => {
       // Ne vole pas le focus si l'utilisateur est déjà en train de saisir dans un champ.
       if (!panelRef.current?.contains(document.activeElement)) {
-        const first = panelRef.current?.querySelector<HTMLElement>(FOCUSABLE);
-        (first ?? panelRef.current)?.focus();
+        const cible = panelRef.current?.querySelector<HTMLElement>('[data-focus-initial]');
+        (cible ?? panelRef.current)?.focus();
       }
     }, 50);
 

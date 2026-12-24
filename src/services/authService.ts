@@ -1,122 +1,47 @@
 import { getSupabase, isSupabaseConfigured } from './supabase';
 
-export interface SendOtpResult {
+export interface ResultatCode {
   success: boolean;
   message: string;
-  isSimulated?: boolean;
-  simulatedCode?: string;
 }
 
-export interface VerifyOtpResult {
-  success: boolean;
-  message?: string;
+const NON_CONFIGURE: ResultatCode = { success: false, message: "La connexion n'est pas configurée." };
+
+// Les messages de Supabase sont en anglais : on traduit ceux que l'utilisateur peut rencontrer.
+const traduire = (message: string) => {
+  if (/rate limit|too many|only request this after/i.test(message)) return 'Trop de codes demandés. Réessaie dans quelques minutes.';
+  if (/expired|invalid/i.test(message)) return 'Ce code est incorrect ou a expiré.';
+  if (/fetch|network/i.test(message)) return 'Connexion impossible. Vérifie ta connexion internet et réessaie.';
+  return message;
+};
+
+/** Envoie un code de vérification par e-mail. */
+export async function sendEmailOtp(email: string): Promise<ResultatCode> {
+  if (!isSupabaseConfigured()) return NON_CONFIGURE;
+  const adresse = email.trim().toLowerCase();
+  try {
+    const supabase = await getSupabase();
+    const { error } = await supabase.auth.signInWithOtp({ email: adresse, options: { shouldCreateUser: true } });
+    if (error) return { success: false, message: traduire(error.message) };
+    return { success: true, message: `Code envoyé à ${adresse}.` };
+  } catch (err) {
+    return { success: false, message: traduire(err instanceof Error ? err.message : "Le code n'a pas pu être envoyé.") };
+  }
 }
 
-// Mémoire temporaire pour la simulation locale / hors-ligne si Supabase n'est pas encore branché
-let simulatedOtpStore: { email: string; code: string; expiresAt: number } | null = null;
-
-/**
- * Envoie un code OTP à 6 chiffres par email via Supabase Auth (ou simulation locale si non configuré)
- */
-export async function sendEmailOtp(email: string): Promise<SendOtpResult> {
-  const cleanEmail = email.trim().toLowerCase();
-
-  if (isSupabaseConfigured()) {
-    try {
-      const supabase = await getSupabase();
-      const { error } = await supabase.auth.signInWithOtp({
-        email: cleanEmail,
-        options: {
-          shouldCreateUser: true,
-        },
-      });
-
-      if (error) {
-        return { success: false, message: error.message };
-      }
-
-      return {
-        success: true,
-        message: `Un code de sécurité à 6 chiffres a été envoyé à ${cleanEmail}.`,
-        isSimulated: false,
-      };
-    } catch (err) {
-      return {
-        success: false,
-        message: err instanceof Error ? err.message : "Échec de l'envoi du code par email.",
-      };
-    }
+/** Vérifie le code reçu par e-mail et ouvre la session. */
+export async function verifyEmailOtp(email: string, token: string): Promise<ResultatCode> {
+  if (!isSupabaseConfigured()) return NON_CONFIGURE;
+  try {
+    const supabase = await getSupabase();
+    const { error } = await supabase.auth.verifyOtp({
+      email: email.trim().toLowerCase(),
+      token: token.replace(/\s+/g, ''),
+      type: 'email',
+    });
+    if (error) return { success: false, message: traduire(error.message) };
+    return { success: true, message: '' };
+  } catch (err) {
+    return { success: false, message: traduire(err instanceof Error ? err.message : "Le code n'a pas pu être vérifié.") };
   }
-
-  // Mode de secours / simulation pour le développement
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
-  simulatedOtpStore = {
-    email: cleanEmail,
-    code,
-    expiresAt: Date.now() + 10 * 60 * 1000, // 10 minutes
-  };
-
-  return {
-    success: true,
-    message: `Code OTP généré pour ${cleanEmail}`,
-    isSimulated: true,
-    simulatedCode: code,
-  };
-}
-
-/**
- * Vérifie le code OTP saisi par l'administrateur
- */
-export async function verifyEmailOtp(email: string, token: string): Promise<VerifyOtpResult> {
-  const cleanEmail = email.trim().toLowerCase();
-  const cleanToken = token.trim().replace(/\s+/g, '');
-
-  if (!cleanToken) {
-    return { success: false, message: 'Veuillez saisir le code OTP reçu par email.' };
-  }
-
-  if (isSupabaseConfigured()) {
-    try {
-      const supabase = await getSupabase();
-      const { error } = await supabase.auth.verifyOtp({
-        email: cleanEmail,
-        token: cleanToken,
-        type: 'email',
-      });
-
-      if (error) {
-        return {
-          success: false,
-          message: error.message || 'Code de vérification invalide ou expiré.',
-        };
-      }
-
-      return { success: true };
-    } catch (err) {
-      return {
-        success: false,
-        message: err instanceof Error ? err.message : 'Erreur lors de la vérification du code.',
-      };
-    }
-  }
-
-  // Vérification en mode simulation
-  if (
-    simulatedOtpStore &&
-    simulatedOtpStore.email === cleanEmail &&
-    simulatedOtpStore.expiresAt > Date.now()
-  ) {
-    if (simulatedOtpStore.code === cleanToken || cleanToken === '123456') {
-      simulatedOtpStore = null;
-      return { success: true };
-    }
-    return { success: false, message: 'Code OTP incorrect. Veuillez réessayer.' };
-  }
-
-  // Code universel de test local
-  if (cleanToken === '123456') {
-    return { success: true };
-  }
-
-  return { success: false, message: 'Code de vérification expiré ou introuvable. Demandez un nouveau code.' };
 }

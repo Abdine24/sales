@@ -3,15 +3,17 @@
 // locale. Ce fichier ne contient plus que des types, aucun code d'exécution : Dexie a été
 // retiré du projet une fois toutes les pages migrées vers l'API.
 
+import type { UniteId } from '../utils/unites';
+
 export interface AttributProduit {
   nom: string; // Ex: "Couleur", "Modèle", "Capacité"
-  valeurs: string[]; // Ex: ["Noir Sidéral", "Titane Naturel", "Argent"]
+  valeurs: string[]; // Ex: ["Noir", "Bleu"]
 }
 
 export interface VarianteProduit {
-  id: string; // Identifiant unique de la variante (ex: "var_ip17_noir_pro_256")
-  attributs: Record<string, string>; // Ex: { "Couleur": "Noir Sidéral", "Modèle": "Pro", "Capacité": "256 Go" }
-  prix: number;
+  id: string;
+  attributs: Record<string, string>; // Ex: { "Couleur": "Noir", "Taille": "M" }
+  prix: number; // Dernier prix pratiqué
   stock: number;
   cout_achat_unitaire?: number;
   code_barres?: string;
@@ -21,8 +23,9 @@ export interface VarianteProduit {
 export interface Produit {
   id?: number;
   nom: string;
+  unite?: UniteId; // À la pièce par défaut
   is_variable?: boolean; // false = produit simple, true = produit variable
-  prix: number; // Prix simple ou prix de base
+  prix: number; // Dernier prix pratiqué (0 si jamais vendu) : le prix se saisit à la vente
   cout_achat_unitaire?: number;
   stock: number; // Stock produit simple ou stock global agrégé
   code_barres: string;
@@ -82,14 +85,11 @@ export interface AppSettings {
   // Modèle de facture/reçu PDF choisi
   receipt_template_id?: string | null;
 
-  // Option de saisie dynamique des prix lors de la vente (Prix libres)
-  saisie_prix_a_la_vente?: boolean;
+  // Unités de vente proposées par la boutique. null : l'administrateur n'a pas encore répondu.
+  unites?: UniteId[] | null;
 
   // Champ « Remise » affiché à l'encaissement (absent/null = affiché, comportement historique)
   afficher_remise?: boolean | null;
-
-  // Police d'affichage de la boutique (voir utils/appFont.ts) — absente/null = Arial
-  police_affichage?: 'arial' | 'mssans' | 'swiss' | null;
 }
 
 export type PersonnelRole = 'admin' | 'gerant' | 'caissier';
@@ -166,6 +166,7 @@ export interface LigneVente {
   produit_nom: string;
   variante?: string;
   quantite: number;
+  unite?: UniteId;
   prix_unitaire: number;
   cout_unitaire?: number;
 }
@@ -180,6 +181,7 @@ export interface AchatStock {
   variant_id?: string;
   variante?: string;
   quantite: number;
+  unite?: UniteId;
   cout_total: number;
   cout_unitaire?: number;
   zone_id?: number | null;
@@ -194,6 +196,7 @@ export interface AjustementStock {
   produit_nom: string;
   variant_id?: string;
   variante?: string;
+  unite?: UniteId;
   ancien_stock: number;
   nouveau_stock: number;
   delta: number;
@@ -229,6 +232,7 @@ export interface RetourLigne {
   produit_nom: string;
   variante?: string;
   quantite: number;
+  unite?: UniteId;
   prix_unitaire: number;
 }
 

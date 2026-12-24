@@ -5,7 +5,7 @@ import { canAccess, firstAllowedPage } from './services/localAuth';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { LicenceGate } from './components/LicenceGate';
 import { OnlineRequiredGate } from './components/OnlineRequiredGate';
-import { Lock } from 'lucide-react';
+import { Button } from './components/ui/Button';
 import { PageSkeleton } from './components/ui/Skeleton';
 
 const OwnerConsole = lazy(() => import('./pages/OwnerConsole').then((m) => ({ default: m.OwnerConsole })));
@@ -29,21 +29,13 @@ function PageFallback() {
 function AccessDenied({ onGoHome }: { onGoHome: () => void }) {
   return (
     <div className="flex-1 flex flex-col items-center justify-center text-center gap-4 p-10">
-      <div className="p-4 rounded-xl bg-rose-500/10 text-rose-500">
-        <Lock className="w-8 h-8" />
-      </div>
       <div>
         <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Accès restreint</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
           Votre rôle ne vous permet pas d'ouvrir cette page.
         </p>
       </div>
-      <button
-        onClick={onGoHome}
-        className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors"
-      >
-        Retour à l'accueil
-      </button>
+      <Button onClick={onGoHome}>Retour à l'accueil</Button>
     </div>
   );
 }
@@ -73,7 +65,7 @@ function AuthenticatedApp() {
         const page = (() => {
           switch (currentPage) {
             case 'pos':
-              return <POS activeZoneId={activeZoneId} vendeur={personnel} />;
+              return <POS activeZoneId={activeZoneId} vendeur={personnel} onAjouterProduit={canAccess(personnel, 'stock') ? () => setCurrentPage('stock') : undefined} />;
             case 'ventes':
               return <Ventes activeZoneId={activeZoneId} vendeur={personnel} />;
             case 'stock':

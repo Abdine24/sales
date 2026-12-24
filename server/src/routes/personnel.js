@@ -3,6 +3,7 @@ import { requireAdmin } from '../auth.js';
 import { getSupabaseAdmin } from '../supabaseAdmin.js';
 import { recordUtilisateurBoutique } from '../personnelLookup.js';
 import { sendEmail } from '../mailer.js';
+import { escapeHtml } from '../receiptTemplate.js';
 
 export const personnelRouter = Router();
 
@@ -27,6 +28,25 @@ const generateUniqueIdentifiant = async (tenantPool) => {
   }
   throw new Error("Impossible de générer un identifiant unique — réessaie.");
 };
+
+// La connexion se fait par e-mail : le nom d'utilisateur n'est plus demandé à personne. La
+// colonne reste obligatoire et unique, elle est donc remplie à partir de l'e-mail ou du nom.
+const usernameLibre = async (tenantPool, body) => {
+  const base =
+    String(body.username || body.email?.split('@')[0] || body.nom)
+      .normalize('NFD')
+      .replace(/[^a-zA-Z0-9._-]/g, '')
+      .toLowerCase()
+      .slice(0, 40) || 'membre';
+  for (let n = 1; n < 200; n += 1) {
+    const username = n === 1 ? base : `${base}${n}`;
+    const { rows } = await tenantPool.query('select 1 from personnel where username=$1', [username]);
+    if (rows.length === 0) return username;
+  }
+  return `${base}-${generateIdentifiant().toLowerCase()}`;
+};
+
+const ROLES = ['admin', 'gerant', 'caissier'];
 
 personnelRouter.get('/', async (req, res) => {
   const { rows } = await req.tenantPool.query('select * from personnel order by nom asc');
@@ -61,8 +81,8 @@ export async function personnelMeHandler(req, res) {
 //     Le compte Supabase est alors créé ici, côté serveur, via la clé service_role.
 personnelRouter.post('/', async (req, res) => {
   const body = req.body || {};
-  if (!body.nom || !body.username || !body.role) {
-    return res.status(400).json({ error: 'nom, username et role sont requis.' });
+  if (typeof body.nom !== 'string' || !body.nom.trim() || !ROLES.includes(body.role)) {
+    return res.status(400).json({ error: 'Le nom et le rôle sont obligatoires.' });
   }
 
   const isBootstrap = body.principal === true;
@@ -84,8 +104,8 @@ personnelRouter.post('/', async (req, res) => {
   let supabaseUserId = isBootstrap ? req.user.id : null;
   let createdSupabaseUser = false;
   if (!supabaseUserId) {
-    if (!body.email || !body.password) {
-      return res.status(400).json({ error: 'email et password sont requis pour créer le compte.' });
+    if (typeof body.email !== 'string' || !body.email.includes('@') || typeof body.password !== 'string') {
+      return res.status(400).json({ error: "L'adresse e-mail et le mot de passe sont obligatoires." });
     }
     if (body.password.length < 6) {
       return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères.' });
@@ -105,7 +125,7 @@ personnelRouter.post('/', async (req, res) => {
         // appartient (ce n'est pas notre information à divulguer).
         const alreadyRegistered = /already.*regist/i.test(error.message || '');
         const message = alreadyRegistered
-          ? 'Cet email est déjà utilisé pour un compte de connexion (dans cette boutique ou une autre) — choisis-en un autre pour ce membre.'
+          ? 'Cette adresse e-mail sert déjà à un autre compte. Choisis-en une autre.'
           : error.message || 'Impossible de créer le compte pour cet email.';
         return res.status(409).json({ error: message });
       }
@@ -116,7 +136,8 @@ personnelRouter.post('/', async (req, res) => {
     }
   }
 
-  const identifiant = body.identifiant || (await generateUniqueIdentifiant(req.tenantPool));
+  const identifiant = await generateUniqueIdentifiant(req.tenantPool);
+  const username = await usernameLibre(req.tenantPool, body);
   try {
     const { rows } = await req.tenantPool.query(
       `insert into personnel
@@ -125,8 +146,8 @@ personnelRouter.post('/', async (req, res) => {
        returning *`,
       [
         identifiant,
-        body.nom,
-        body.username.trim().toLowerCase(),
+        body.nom.trim(),
+        username,
         body.email ? body.email.trim().toLowerCase() : null,
         supabaseUserId,
         body.role,
@@ -153,10 +174,10 @@ personnelRouter.post('/', async (req, res) => {
       await sendEmail({
         to: rows[0].email,
         subject: 'Ta boutique iVente est prête',
-        html: `<p>Bonjour ${rows[0].nom},</p>
-               <p>Ta boutique <strong>${req.boutique.nom}</strong> est activée et prête à l'emploi.</p>
+        html: `<p>Bonjour ${escapeHtml(rows[0].nom)},</p>
+               <p>Ta boutique <strong>${escapeHtml(req.boutique.nom)}</strong> est activée et prête à l'emploi.</p>
                <p>Adresse de connexion : <a href="${boutiqueUrl}">${boutiqueUrl}</a></p>
-               <p>Identifiant : <strong>${rows[0].username}</strong></p>`,
+               <p>Tu te connectes avec cette adresse e-mail et le mot de passe que tu as choisi.</p>`,
       });
       if (PLATFORM_ADMIN_EMAIL) {
         await sendEmail({
@@ -164,9 +185,9 @@ personnelRouter.post('/', async (req, res) => {
           subject: `Boutique activée : ${req.boutique.nom}`,
           html: `<p>Une boutique vient d'être activée sur iVente Pro.</p>
                  <ul>
-                   <li><strong>Nom :</strong> ${req.boutique.nom}</li>
+                   <li><strong>Nom :</strong> ${escapeHtml(req.boutique.nom)}</li>
                    <li><strong>Adresse :</strong> ${boutiqueUrl}</li>
-                   <li><strong>Admin :</strong> ${rows[0].nom} (${rows[0].email})</li>
+                   <li><strong>Admin :</strong> ${escapeHtml(rows[0].nom)} (${escapeHtml(rows[0].email)})</li>
                    <li><strong>Activée le :</strong> ${new Date().toLocaleString('fr-FR', { timeZone: 'UTC' })} UTC</li>
                  </ul>`,
         });
@@ -208,7 +229,7 @@ personnelRouter.put('/:id/mot-de-passe', requireAdmin, async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identifiant invalide.' });
   const password = req.body?.password;
-  if (!password || password.length < 6) {
+  if (typeof password !== 'string' || password.length < 6) {
     return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères.' });
   }
 
@@ -232,7 +253,10 @@ personnelRouter.put('/:id', requireAdmin, async (req, res) => {
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identifiant invalide.' });
   const body = req.body || {};
   // `principal` n'est jamais modifiable ici : il n'y a qu'un principal, fixé à l'activation.
-  const columns = ['nom', 'username', 'email', 'role', 'actif', 'zone_id'];
+  // `email` non plus : c'est l'adresse de connexion, gérée par Supabase. La changer seulement ici
+  // afficherait une adresse avec laquelle la personne ne peut pas se connecter.
+  const columns = ['nom', 'username', 'role', 'actif', 'zone_id'];
+  if (body.role !== undefined && !ROLES.includes(body.role)) return res.status(400).json({ error: 'Rôle inconnu.' });
   const provided = columns.filter((c) => body[c] !== undefined);
   const target = await loadPersonnel(req, id);
   if (!target) return res.status(404).json({ error: 'Introuvable.' });
