@@ -280,6 +280,28 @@ describe('montants', () => {
     assert.equal(trop.status, 409);
   });
 
+  test('un retour rend le prix payé, remise déduite', async () => {
+    const p = await creerProduit({ nom: 'Pagne', unite: 'metre', stock: 20 });
+    const { data } = await vendre([{ produit_id: p.id, quantite: 3, prix_unitaire: 1000 }], { remise: 500, montant_paye: 2500 });
+    const rendre = async (quantite) =>
+      (await appel('caissier', 'POST', '/retours', { vente_id: data.vente.id, mode_remboursement: 'especes', motif: 'autre', lignes: [{ produit_id: p.id, quantite }] })).data.retour.montant_total;
+    const parts = [await rendre(1), await rendre(1), await rendre(1)];
+    assert.equal(parts[0], 833);
+    assert.equal(parts.reduce((a, b) => a + b, 0), 2500);
+  });
+
+  test('un règlement ne dépasse pas la dette et ne se fait pas passer pour un retour', async () => {
+    const { data: client } = await appel('caissier', 'POST', '/clients', { nom: 'Awa', telephone: '71000000' });
+    const p = await creerProduit({ nom: 'Seau', stock: 5 });
+    await vendre([{ produit_id: p.id, quantite: 1, prix_unitaire: 3000 }], { client_id: client.id, montant_paye: 1000 });
+    const regler = (body) => appel('caissier', 'POST', '/reglements', { client_id: client.id, type: 'paiement_dette', ...body });
+    assert.equal((await regler({ montant: 2001 })).status, 409);
+    assert.equal((await regler({ montant: 100, type: 'remboursement_retour' })).status, 400);
+    assert.equal((await regler({ montant: 100, mode_paiement: 'cheque' })).status, 400);
+    const { data } = await regler({ montant: 2000, mode_paiement: 'mobile_money' });
+    assert.deepEqual([data.dette_avant, data.dette_apres], [2000, 0]);
+  });
+
   test('la caisse retient le dernier prix pratiqué', async () => {
     const p = await creerProduit({ nom: 'Tomate', unite: 'kg', stock: 10 });
     assert.equal(p.prix, 0);

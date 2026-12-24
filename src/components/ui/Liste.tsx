@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronRight, Search, X } from 'lucide-react';
+import { ChevronRight, Download, Search, X } from 'lucide-react';
 
 /** Liste de lignes : pleine largeur au téléphone, encadrée à l'ordinateur. */
 export const Liste: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
@@ -144,3 +144,10 @@ export function Filtres<T extends string>({ options, valeur, onChange, label }: 
     </div>
   );
 }
+
+/** Export en bas de liste : utile de temps en temps, sans encombrer le haut de l'écran. */
+export const Exporter: React.FC<{ onClick: () => void; children: React.ReactNode }> = ({ onClick, children }) => (
+  <button type="button" onClick={onClick} className="mx-auto flex min-h-11 items-center gap-2 px-4 text-sm font-medium text-ink-muted hover:text-ink active:opacity-60">
+    <Download className="h-4 w-4" /> {children}
+  </button>
+);

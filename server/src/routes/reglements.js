@@ -26,12 +26,20 @@ reglementsRouter.post('/', async (req, res) => {
   if (!body.client_id || typeof body.montant !== 'number' || !(body.montant > 0) || !body.type) {
     return res.status(400).json({ error: 'client_id, montant (> 0) et type sont requis.' });
   }
+  // « remboursement_retour » n'est écrit que par un retour (routes/retours.js), jamais à la main.
+  if (!['paiement_dette', 'acompte'].includes(body.type)) return res.status(400).json({ error: 'Type de règlement invalide.' });
+  if (!['especes', 'mobile_money', 'virement'].includes(body.mode_paiement ?? 'especes')) {
+    return res.status(400).json({ error: 'Mode de paiement invalide.' });
+  }
 
   try {
     const result = await req.withTenantTransaction(async (client) => {
       const clientRows = await client.query('select * from clients where id=$1 for update', [body.client_id]);
       if (clientRows.rows.length === 0) throw Object.assign(new Error('Client introuvable.'), { status: 404 });
       const detteAvant = Number(clientRows.rows[0].total_dette) || 0;
+      if (body.type === 'paiement_dette' && body.montant > detteAvant) {
+        throw Object.assign(new Error(`Ce client ne doit que ${Math.round(detteAvant).toLocaleString('fr-FR')} F.`), { status: 409 });
+      }
       const detteApres = Math.max(0, Math.round((detteAvant - body.montant) * 100) / 100);
 
       await client.query('update clients set total_dette=$1 where id=$2', [detteApres, body.client_id]);
@@ -62,7 +70,7 @@ reglementsRouter.post('/', async (req, res) => {
     });
     res.status(201).json(result);
   } catch (err) {
-    if (err.status === 404) return res.status(404).json({ error: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message });
     throw err;
   }
 });

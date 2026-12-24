@@ -62,3 +62,18 @@ export const dateHeure = (iso: string | Date) =>
 
 export const dateLongue = (iso: string | Date) =>
   new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+
+export const heure = (iso: string | Date) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+/** Titre d'un groupe de lignes : « Aujourd'hui », « Hier », « lundi 3 mars ». */
+export const nomJour = (ymd: string): string => {
+  if (ymd === aujourdhui()) return "Aujourd'hui";
+  if (ymd === il_y_a(1)) return 'Hier';
+  const texte = new Date(`${ymd}T12:00:00`).toLocaleDateString('fr-FR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    ...(ymd.slice(0, 4) === String(new Date().getFullYear()) ? {} : { year: 'numeric' }),
+  });
+  return texte.charAt(0).toUpperCase() + texte.slice(1);
+};

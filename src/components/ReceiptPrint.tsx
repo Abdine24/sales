@@ -2,6 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { AppSettings } from '../db/db';
 import { formatCfa } from '../utils/currency';
+import { nomMode } from '../utils/paiements';
 import { formatQuantite, montantLigne } from '../utils/unites';
 
 export type ReceiptFormat = 'thermique' | 'a4';
@@ -34,13 +35,6 @@ interface Props {
   format: ReceiptFormat;
   settings?: AppSettings | null;
 }
-
-const paiementLabel = (methode?: string) => {
-  if (methode === 'mobile_money') return 'Mobile money';
-  if (methode === 'virement') return 'Virement';
-  if (methode === 'especes') return 'Espèces';
-  return methode ?? '—';
-};
 
 /**
  * Reçu imprimable. Rendu via un portail sur <body> pour échapper à `#root`,
@@ -80,7 +74,7 @@ export const ReceiptPrint: React.FC<Props> = ({ data, format, settings }) => {
           <div><span>Date</span><span>{new Date(data.date).toLocaleString('fr-FR')}</span></div>
           {data.client_nom ? <div><span>Client</span><span>{data.client_nom}</span></div> : null}
           {showVendeur && data.vendeur_nom ? <div><span>Vendeur</span><span>{data.vendeur_nom}</span></div> : null}
-          <div><span>Paiement</span><span>{paiementLabel(data.methode_paiement)}</span></div>
+          <div><span>Paiement</span><span>{nomMode(data.methode_paiement)}</span></div>
         </div>
 
         <div className="receipt-sep" />

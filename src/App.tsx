@@ -67,11 +67,11 @@ function AuthenticatedApp() {
             case 'pos':
               return <POS activeZoneId={activeZoneId} vendeur={personnel} onAjouterProduit={canAccess(personnel, 'stock') ? () => setCurrentPage('stock') : undefined} />;
             case 'ventes':
-              return <Ventes activeZoneId={activeZoneId} vendeur={personnel} />;
+              return <Ventes activeZoneId={activeZoneId} />;
             case 'stock':
               return <Stock activeZoneId={activeZoneId} />;
             case 'clients':
-              return <Clients activeZoneId={activeZoneId} vendeur={personnel} />;
+              return <Clients activeZoneId={activeZoneId} />;
             case 'fournisseurs':
               return <Fournisseurs />;
             case 'categories':

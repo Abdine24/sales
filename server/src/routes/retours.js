@@ -22,7 +22,8 @@ const lineKey = (produitId, variantId) => `${produitId}|${variantId || ''}`;
 // tel quel du navigateur :
 //   - la vente doit exister, et chaque article retourné doit en faire partie ;
 //   - quantité retournée ≤ quantité vendue − quantités déjà retournées (tous retours confondus) ;
-//   - montant = quantités × prix unitaire de la vente, arrondi au franc comme à la vente ;
+//   - montant = quantités × prix unitaire de la vente, arrondi au franc comme à la vente, moins la
+//     part de la remise accordée : on ne rend jamais plus que ce que la vente a coûté au client ;
 //   - client = celui de la vente ;
 //   - la dette n'est réduite qu'à hauteur de ce que CETTE vente avait laissé à payer (moins les
 //     retours déjà déduits) — le reste est remboursé par le mode choisi. Avant, un retour sur
@@ -62,7 +63,7 @@ retoursRouter.post('/', async (req, res) => {
         else vendu.set(key, { quantite: l.quantite, unite: l.unite, prix: Number(l.prix_unitaire), produit_nom: l.produit_nom, variante: l.variante });
       }
 
-      const { rows: retoursPrecedents } = await client.query('select lignes from retours where vente_id=$1', [vente.id]);
+      const { rows: retoursPrecedents } = await client.query('select lignes, montant_total from retours where vente_id=$1', [vente.id]);
       const dejaRetourne = new Map();
       for (const r of retoursPrecedents) {
         for (const l of r.lignes || []) {
@@ -78,7 +79,7 @@ retoursRouter.post('/', async (req, res) => {
         demandees.set(key, arrondiQuantite((demandees.get(key) || 0) + ligne.quantite));
       }
       const lignesRetour = [];
-      let montantCents = 0;
+      let brutCents = 0;
       for (const [key, quantite] of demandees) {
         const v = vendu.get(key);
         const [produitId, variantId] = key.split('|');
@@ -101,8 +102,18 @@ retoursRouter.post('/', async (req, res) => {
         });
         // Différence de deux montants arrondis plutôt que l'arrondi de la différence : rendre un
         // article en plusieurs fois rembourse exactement ce qui a été payé, au franc près.
-        montantCents += toCents(montantLigne(dejaRendu + quantite, v.prix) - montantLigne(dejaRendu, v.prix));
+        brutCents += toCents(montantLigne(dejaRendu + quantite, v.prix) - montantLigne(dejaRendu, v.prix));
       }
+
+      // Remise répartie au prorata, là encore par différence de cumuls : tout rendre, en une ou
+      // plusieurs fois, rembourse exactement le total de la vente. Même calcul côté navigateur
+      // dans src/utils/retours.ts.
+      const sousTotalCents = lignesVente.reduce((somme, l) => somme + toCents(montantLigne(l.quantite, l.prix_unitaire)), 0);
+      const totalVenteCents = toCents(vente.total);
+      const net = (cents) => (sousTotalCents > totalVenteCents ? Math.round((cents * totalVenteCents) / sousTotalCents / 100) * 100 : cents);
+      const brutAvantCents = [...dejaRetourne].reduce((somme, [key, q]) => somme + toCents(montantLigne(q, vendu.get(key)?.prix ?? 0)), 0);
+      const dejaRembourseCents = retoursPrecedents.reduce((somme, r) => somme + toCents(r.montant_total), 0);
+      const montantCents = Math.max(0, Math.min(net(brutAvantCents + brutCents) - net(brutAvantCents), totalVenteCents - dejaRembourseCents));
       const montantTotal = fromCents(montantCents);
 
       // 1. Remise en stock
