@@ -1,0 +1,93 @@
+name: Test backups
+
+# Construit l'image de l'API et rejoue sauvegardes, pannes et restaurations dans Docker, avec le
+# docker-compose.yml du dépôt et des bases jetables. Ne publie rien et n'utilise aucun secret.
+
+on:
+  pull_request:
+    paths:
+      - 'server/backup/**'
+      - 'server/Dockerfile'
+      - 'server/package*.json'
+      - 'server/src/*.sql'
+      - 'server/deploy/docker-compose.yml'
+      - '.github/scripts/test-backups.sh'
+      - '.github/workflows/test-backups.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      IMAGE: ghcr.io/abdine24/sales-api:latest
+      COMPOSE_FILE: server/deploy/docker-compose.yml
+      POSTGRES_PASSWORD: jetable
+    steps:
+      - uses: actions/checkout@v4
+
+      # Même nom que dans le compose : c'est cette image locale qui est testée, pas celle en ligne.
+      - name: Build image
+        run: docker build -t "$IMAGE" server
+
+      - name: Same Postgres major version (client / server)
+        run: |
+          client="$(docker run --rm "$IMAGE" pg_dump --version | sed 's/[^0-9]*\([0-9]*\).*/\1/')"
+          server="$(sed -n 's/.*image: postgres:\([0-9]*\).*/\1/p' "$COMPOSE_FILE")"
+          echo "client $client, serveur $server"; test -n "$client" && test "$client" = "$server"
+
+      # Un serveur Postgres jetable par partie : elles tournent toutes en même temps.
+      - name: Backup and restore scenarios
+        run: |
+          PG="$(sed -n 's/.*image: \(postgres:.*\)/\1/p' "$COMPOSE_FILE")"
+          parts="sauvegarde restauration pannes dumps planificateur essais distant"
+          docker network create test
+          for p in $parts; do
+            docker run -d --name "pg-$p" --network test -e POSTGRES_USER=vente -e POSTGRES_DB=vente \
+              -e POSTGRES_PASSWORD=jetable "$PG" >/dev/null
+          done
+          for p in $parts; do (
+            for _ in $(seq 60); do docker exec "pg-$p" pg_isready -q -h 127.0.0.1 -U vente && break; sleep 1; done
+            docker run --rm --init --network test -v "$PWD/.github/scripts:/t:ro" \
+              -e PGHOST="pg-$p" -e PGUSER=vente -e PGPASSWORD=jetable \
+              "$IMAGE" sh /t/test-backups.sh "$p" /app/backup /app/src > "$p.log" 2>&1
+            echo $? > "$p.code" ) &
+          done
+          wait
+          code=0
+          for p in $parts; do
+            echo "::group::$p (code $(cat "$p.code"))"; cat "$p.log"; echo "::endgroup::"
+            [ "$(cat "$p.code")" = 0 ] || { echo "::error::$p en échec"; code=1; }
+          done
+          exit $code
+
+      # Le vrai service du compose, démarré comme sur le VPS : à côté d'un Postgres déjà en place.
+      - name: Compose service
+        run: |
+          docker compose up -d --wait postgres
+          for _ in $(seq 60); do docker compose exec -T postgres pg_isready -q -h 127.0.0.1 -U vente && break; sleep 1; done
+          psql() { docker compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U vente "$@"; }
+          psql -d postgres -c 'create database control_plane'
+          psql -d control_plane < server/src/controlPlaneSchema.sql
+          psql -d control_plane -c "insert into boutiques (slug, nom, db_name, status) values ('sales', 'S', 'vente', 'active')"
+          docker compose up -d --no-deps backup
+          for _ in $(seq 60); do docker compose exec -T backup test -s /backups/last_success && break; sleep 1; done
+          docker compose logs backup
+          docker compose exec -T backup sh -c 'cat /backups/last_success && cd /backups/20* && ls -l && sha256sum -c SHA256SUMS'
+          docker compose exec -T backup sh /app/backup/pg-backup.sh
+          start=$(date +%s); docker compose stop backup; took=$(( $(date +%s) - start ))
+          echo "arrêt en $took s"; test "$took" -lt 10
+
+      # Même image que le service `backup` : l'API doit toujours démarrer.
+      - name: API still starts
+        env:
+          SUPABASE_URL: https://exemple.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: jetable
+          LICENSE_SECRET: jetable
+        run: |
+          docker compose up -d --no-deps api
+          for _ in $(seq 30); do curl -sf http://127.0.0.1:3000/health && exit 0; sleep 1; done
+          docker compose logs api; exit 1
