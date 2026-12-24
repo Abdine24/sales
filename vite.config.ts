@@ -2,29 +2,35 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
+import { politiqueDeSecurite } from './vite.csp';
 
 export default defineConfig({
   base: './',
   plugins: [
     react(),
+    politiqueDeSecurite(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['apple-touch-icon.png'],
       workbox: {
         // Précache tout le shell applicatif → l'app démarre 100% hors-ligne
         globPatterns: ['**/*.{js,css,html,woff2,png,svg,ico}'],
+        // Dépendances facultatives de jsPDF que l'application n'utilise jamais : 400 Ko de moins à
+        // télécharger à l'installation.
+        globIgnores: ['**/html2canvas*', '**/index.es-*', '**/purify.es-*'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
       manifest: {
-        name: 'iVente Pro — Caisse & Stock Offline',
+        id: './',
+        name: 'iVente Pro',
         short_name: 'iVente Pro',
-        description:
-          'Gestion des ventes (POS), stocks, fournisseurs et créances, fonctionnant hors-ligne.',
+        description: 'Caisse, stock et clients de votre boutique.',
         lang: 'fr',
-        theme_color: '#007AFF',
-        background_color: '#0f172a',
+        categories: ['business', 'finance'],
+        theme_color: '#ffffff',
+        background_color: '#ffffff',
         display: 'standalone',
         orientation: 'any',
         start_url: '.',
@@ -45,7 +51,6 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-motion': ['framer-motion'],
-          'vendor-charts': ['recharts'],
         },
       },
     },

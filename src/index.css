@@ -3,30 +3,113 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   Police de l'application : --app-font, choisie par l'utilisateur parmi Arial, Microsoft Sans
-   Serif et Swiss 721 BT (voir utils/appFont.ts). Aucune n'est embarquée (non
-   redistribuables) : on utilise celle installée sur l'appareil, avec Arial en secours
-   (Liberation Sans / Arimo sur Linux, Roboto sur Android). Utilisée par font-sans et font-mono
-   (tailwind.config.js). Les factures PDF du serveur restent en Arial / Liberation Sans (voir
-   server/Dockerfile et server/src/receiptFonts.js).
+   Inter, unique police de l'application (licence SIL OFL, voir assets/fonts). Embarquée et
+   précachée par la PWA : même rendu sur tous les appareils, sans appel à un service extérieur.
    ========================================================================== */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./assets/fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./assets/fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
 
 @layer base {
+  /* ------------------------------------------------------------------------
+     Jetons de couleur (canaux RGB, voir tailwind.config.js). Les thèmes ne
+     redéfinissent QUE ces variables : aucune surcharge de classe, aucun
+     !important. Contrastes visés : texte ≥ 4,5:1 sur sa surface (AA).
+     ------------------------------------------------------------------------ */
   :root {
-    /* Valeur par défaut ; remplacée au démarrage par le choix de l'utilisateur (main.tsx) */
-    --app-font: Arial, "Liberation Sans", Arimo, Roboto, Helvetica, sans-serif;
+    --canvas: 243 244 246;
+    --surface: 255 255 255;
+    --surface-muted: 247 248 249;
+    --line: 226 228 233;
+    --line-strong: 203 207 215;
+    --ink: 23 26 32;
+    --ink-muted: 86 93 107;       /* 6,6:1 sur blanc, 6:1 sur le fond */
+    --accent: 27 79 181;          /* fond des boutons, texte blanc : 7,6:1 */
+    --accent-hover: 22 63 146;
+    --accent-ink: 27 79 181;
+    --accent-soft: 232 239 251;
+    --success: 18 92 59;
+    --success-soft: 231 244 237;
+    --warning: 126 79 8;
+    --warning-soft: 252 243 224;
+    --danger: 163 44 37;
+    --danger-soft: 252 236 234;
+    --focus-ring: 27 79 181;
 
-    --bg-glass-light: rgba(255, 255, 255, 0.72);
-    --border-glass-light: rgba(255, 255, 255, 0.5);
-    --shadow-glass-light: 0 10px 30px rgba(0, 0, 0, 0.04);
+    color-scheme: light;
+  }
 
-    --bg-glass-dark: rgba(15, 23, 42, 0.75);
-    --border-glass-dark: rgba(255, 255, 255, 0.1);
-    --shadow-glass-dark: 0 10px 30px rgba(0, 0, 0, 0.35);
+  .dark {
+    --canvas: 14 16 20;
+    --surface: 23 26 32;
+    --surface-muted: 31 35 42;
+    --line: 42 47 57;
+    --line-strong: 62 68 81;
+    --ink: 236 238 242;
+    --ink-muted: 160 167 180;     /* 7,3:1 sur la surface */
+    --accent: 52 101 205;         /* texte blanc : 5,4:1 */
+    --accent-hover: 66 116 222;
+    --accent-ink: 148 180 241;
+    --accent-soft: 30 42 66;
+    --success: 121 195 154;
+    --success-soft: 21 43 33;
+    --warning: 235 181 81;
+    --warning-soft: 47 37 17;
+    --danger: 238 145 135;
+    --danger-soft: 54 27 25;
+    --focus-ring: 148 180 241;
+
+    color-scheme: dark;
   }
 
   body {
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: rgb(var(--canvas));
+    color: rgb(var(--ink));
+  }
+
+  ::selection {
+    background-color: rgb(var(--accent) / 0.22);
+  }
+
+  input,
+  textarea {
+    caret-color: rgb(var(--accent-ink));
+  }
+
+  /* Anneau de focus clavier unique pour tout ce qui se clique. N'apparaît qu'à la
+     navigation au clavier (ou douchette + Tab), jamais au clic souris ou au doigt. */
+  :where(button, a, summary, [role='button'], [role='tab'], [tabindex]:not([tabindex='-1'])):focus-visible {
+    outline: 2px solid rgb(var(--focus-ring));
+    outline-offset: 2px;
+  }
+
+  /* Réglage système « réduire les animations » : on garde les fondus, on supprime
+     les déplacements et les mises à l'échelle (framer-motion suit via MotionConfig). */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
@@ -51,7 +134,19 @@ body {
   /* Coupe le « rubber band » global : seules les zones scrollables déclarées
      rebondissent, comme dans une app native. Évite aussi le pull-to-refresh
      accidentel en pleine saisie de vente. */
-  overscroll-behavior-y: none;
+  overscroll-behavior: none;
+}
+
+/* Un appui long sur un bouton ou un onglet ne sélectionne pas son libellé. Le contenu (noms,
+   montants, références) reste sélectionnable. */
+button,
+[role='button'],
+[role='tab'],
+nav,
+label {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* Supprime le délai de 300ms hérité du double-tap-to-zoom sur tout ce qui est
@@ -91,12 +186,11 @@ label {
 
 /* Réaction physique au toucher, en remplacement du highlight supprimé. */
 .tap-scale {
-  transition: transform 0.12s ease, opacity 0.12s ease;
+  transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .tap-scale:active {
-  transform: scale(0.96);
-  opacity: 0.85;
+  transform: scale(0.97);
 }
 
 /* --- Encoches et barres système (viewport-fit=cover est déjà posé dans
@@ -124,7 +218,7 @@ label {
 /* Hauteur de la barre d'onglets du bas, encoche comprise — sert à réserver
    l'espace en bas du contenu pour que rien ne finisse caché dessous. */
 :root {
-  --bottom-nav-h: calc(64px + env(safe-area-inset-bottom, 0px));
+  --bottom-nav-h: calc(56px + env(safe-area-inset-bottom, 0px));
 }
 
 .pb-bottom-nav {
@@ -161,7 +255,7 @@ label {
 }
 
 .animate-sheet-up {
-  animation: sheet-up 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+  animation: sheet-up 260ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /* Poignée de préhension en haut d'une feuille — signal visuel universel
@@ -170,30 +264,11 @@ label {
   width: 36px;
   height: 5px;
   border-radius: 9999px;
-  background: rgba(148, 163, 184, 0.5);
+  background: rgb(var(--line-strong));
   margin: 0 auto;
 }
 
-/* --- L'app tourne aussi en PWA/Electron plein écran : dans ce mode, la
-   sélection de texte accidentelle sur les éléments d'interface (titres,
-   onglets, libellés) trahit immédiatement le navigateur. Le contenu utile
-   (montants, références, noms) reste sélectionnable. --- */
-@media (display-mode: standalone) {
-  body {
-    user-select: none;
-    -webkit-user-select: none;
-  }
-
-  input,
-  textarea,
-  [contenteditable],
-  .selectable {
-    user-select: text;
-    -webkit-user-select: text;
-  }
-}
-
-/* Apple-style Custom Scrollbars */
+/* Barres de défilement fines */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -204,18 +279,18 @@ label {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(142, 142, 147, 0.3);
+  background: rgb(var(--line-strong));
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(142, 142, 147, 0.5);
+  background: rgb(var(--ink-muted) / 0.6);
 }
 
 /* Micro Thin Scrollbar (pour barres de catégories, puces, filtres horizontaux) */
 .micro-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: rgba(142, 142, 147, 0.3) transparent;
+  scrollbar-color: rgb(var(--line-strong)) transparent;
 }
 
 .micro-scrollbar::-webkit-scrollbar {
@@ -228,246 +303,124 @@ label {
 }
 
 .micro-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(142, 142, 147, 0.35);
+  background: rgb(var(--line-strong));
   border-radius: 9999px;
 }
 
 .micro-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(142, 142, 147, 0.65);
+  background: rgb(var(--ink-muted) / 0.6);
 }
 
-/* Glassmorphism Utilities */
-.glass-panel {
-  background-color: var(--bg-glass-light);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.05);
+
+/* ==========================================================================
+   Surfaces
+   Fonds pleins, bordure nette de 1px, ombre fine neutre : lisibles sous les néons
+   comme en plein soleil, et sans effet coûteux sur les petits Android.
+   ========================================================================== */
+
+/* Dans @layer components : les utilitaires Tailwind posés sur ces éléments (bordure,
+   ombre, anneau) passent toujours devant. */
+@layer components {
+  /* Barres et grands panneaux (header, sidebar, barre d'onglets, modales). */
+  .panneau {
+    background-color: rgb(var(--surface));
+    border: 1px solid rgb(var(--line));
+  }
+
+  /* Cartes et blocs de contenu. */
+  .carte {
+    background-color: rgb(var(--surface));
+    border: 1px solid rgb(var(--line));
+  }
+
+  /* Champs de saisie et listes déroulantes. */
+  .champ-saisie {
+    background-color: rgb(var(--surface));
+    border: 1px solid rgb(var(--line-strong));
+    color: rgb(var(--ink));
+    font-family: inherit;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  /* Même flèche que les autres champs, à la place de celle du navigateur. */
+  select.champ-saisie {
+    appearance: none;
+    padding-right: 2.5rem !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237C8393' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem;
+  }
+
+  /* Au téléphone, l'en-tête de page est dans la barre du haut : ce qui suit commence en haut. */
+  @media (max-width: 767px) {
+    .entete-page + * {
+      margin-top: 0 !important;
+    }
+  }
+
+  .champ-saisie::placeholder {
+    color: rgb(var(--ink-muted) / 0.8);
+  }
+
+  .champ-saisie:focus {
+    outline: none;
+    border-color: rgb(var(--accent));
+    box-shadow: 0 0 0 3px rgb(var(--accent) / 0.2);
+  }
+
+  .champ-saisie:disabled {
+    background-color: rgb(var(--surface-muted));
+    cursor: not-allowed;
+  }
 }
 
-.dark .glass-panel {
-  background-color: var(--bg-glass-dark);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.4);
-}
-
-.glass-card {
-  background: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(226, 232, 240, 0.8);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.04);
-}
-
-.dark .glass-card {
-  background: rgba(30, 41, 59, 0.7);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.25);
-}
-
-.glass-input {
-  background: rgba(241, 245, 249, 0.8);
-  border: 1px solid rgba(203, 213, 225, 0.6);
-  transition: all 0.2s ease;
-  font-family: inherit;
-}
-
-.dark .glass-input {
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.glass-input:focus {
-  outline: none;
-  background: rgba(255, 255, 255, 0.95);
-  border-color: #007AFF;
-  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.25);
-}
-
-.dark .glass-input:focus {
-  background: rgba(15, 23, 42, 0.9);
-  border-color: #007AFF;
-  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.35);
-}
-
-/* Mode 3: Forêt Émeraude & Jade (Vert Luxueux) */
-.dark.theme-emerald {
-  --bg-glass-dark: rgba(4, 20, 14, 0.88);
-  --border-glass-dark: rgba(16, 185, 129, 0.2);
-  --shadow-glass-dark: 0 10px 35px rgba(0, 0, 0, 0.7);
-}
-
-.dark.theme-emerald,
-.dark.theme-emerald body,
-.dark.theme-emerald .bg-slate-950,
-.dark.theme-emerald .bg-slate-900 {
-  background-color: #03140c !important;
-}
-
-.dark.theme-emerald .glass-panel {
-  background-color: rgba(4, 20, 14, 0.85);
-  border-color: rgba(16, 185, 129, 0.18);
-  box-shadow: 0 12px 35px -5px rgba(0, 0, 0, 0.65);
-}
-
-.dark.theme-emerald .glass-card {
-  background: rgba(8, 30, 22, 0.78);
-  border-color: rgba(16, 185, 129, 0.16);
-  box-shadow: 0 4px 25px -2px rgba(0, 0, 0, 0.45);
-}
-
-.dark.theme-emerald .glass-input {
-  background: rgba(4, 20, 14, 0.8);
-  border-color: rgba(16, 185, 129, 0.25);
-}
-
-.dark.theme-emerald .glass-input:focus {
-  background: rgba(6, 28, 20, 0.95);
-  border-color: #10b981;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.35);
-}
-
-/* Mode 4: Clair Haute Définition / Solid & Bordures Prononcées (Sans effet Glass) */
-.theme-contrast {
-  --bg-glass-light: #ffffff;
-  --border-glass-light: #cbd5e1;
-  --shadow-glass-light: 0 2px 8px rgba(0, 0, 0, 0.08);
-}
-
-.theme-contrast,
-.theme-contrast body,
-.theme-contrast .bg-slate-100 {
-  background-color: #f1f5f9 !important;
-}
-
-.theme-contrast .glass-panel {
-  background-color: #ffffff !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  border: 1.5px solid #cbd5e1 !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06) !important;
-}
-
-.theme-contrast .glass-card {
-  background-color: #ffffff !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  border: 1.5px solid #cbd5e1 !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05) !important;
-}
-
-.theme-contrast .glass-input {
-  background-color: #ffffff !important;
-  border: 1.5px solid #94a3b8 !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
-}
-
-.theme-contrast .glass-input:focus {
-  background-color: #ffffff !important;
-  border-color: #2563eb !important;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2) !important;
-}
-
-/* Apple-like Custom Date Inputs & Calendar Picker Theme */
+/* ==========================================================================
+   Champs date (un seul bloc : l'ancien en contenait deux qui s'écrasaient)
+   ========================================================================== */
 input[type="date"] {
   font-family: inherit;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color-scheme: light;
   cursor: pointer;
-}
-
-.dark input[type="date"] {
-  color-scheme: dark;
 }
 
 input[type="date"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: 4px;
   padding: 2px;
   opacity: 0.7;
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition: opacity 150ms ease;
 }
 
 input[type="date"]::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
-  transform: scale(1.12);
 }
 
 .dark input[type="date"]::-webkit-calendar-picker-indicator {
-  filter: invert(0.9) brightness(1.2);
+  filter: invert(0.9);
 }
 
-input[type="date"]::-webkit-datetime-edit {
-  font-family: inherit;
-  padding: 0 2px;
-}
-
+input[type="date"]::-webkit-datetime-edit,
 input[type="date"]::-webkit-datetime-edit-fields-wrapper {
   font-family: inherit;
-}
-
-input[type="date"]::-webkit-datetime-edit-text {
-  color: rgba(148, 163, 184, 0.9);
-  padding: 0 1px;
-}
-
-input[type="date"]::-webkit-datetime-edit-month-field,
-input[type="date"]::-webkit-datetime-edit-day-field,
-input[type="date"]::-webkit-datetime-edit-year-field {
-  font-family: inherit;
-  font-weight: 700;
-  border-radius: 4px;
-  padding: 1px 2px;
 }
 
 input[type="date"]::-webkit-datetime-edit-month-field:focus,
 input[type="date"]::-webkit-datetime-edit-day-field:focus,
 input[type="date"]::-webkit-datetime-edit-year-field:focus {
-  background-color: rgba(0, 122, 255, 0.2);
-  color: #007AFF;
+  background-color: rgb(var(--accent) / 0.15);
+  color: rgb(var(--accent));
   outline: none;
+  border-radius: 2px;
 }
 
-/* Pulsing network badge */
-@keyframes pulse-subtle {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.7; transform: scale(1.08); }
-}
-
-.animate-pulse-subtle {
-  animation: pulse-subtle 2s infinite ease-in-out;
-}
-
-/* Toast notifications (see DialogProvider.tsx) */
+/* Toasts (voir DialogProvider.tsx) : entrée courte, sans rebond. */
 @keyframes toast-in {
-  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .animate-toast-in {
-  animation: toast-in 0.2s ease-out;
-}
-
-/* Date Picker styling */
-input[type="date"]::-webkit-calendar-picker-indicator {
-  cursor: pointer;
-  opacity: 0.6;
-  transition: opacity 0.2s;
-  padding: 4px;
-}
-
-input[type="date"]::-webkit-calendar-picker-indicator:hover {
-  opacity: 1;
-}
-
-.dark input[type="date"]::-webkit-calendar-picker-indicator {
-  filter: invert(1);
+  animation: toast-in 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 /* ==========================================================================
@@ -475,156 +428,114 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
    ========================================================================== */
 .print-receipt {
   display: none;
+  color: #000;
 }
 
-@page {
-  size: A4;
-  margin: 14mm;
+/* Rendu hors de l'écran le temps de mesurer sa longueur (src/utils/ticket.ts). */
+.print-receipt.mesure {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: -9999px;
 }
 
-/* Page nommée pour le format thermique 80 mm */
-@page thermique {
-  size: 80mm auto;
-  margin: 3mm;
+.receipt-body {
+  width: 72mm;
+  margin: 0 auto;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.receipt-head {
+  text-align: center;
+  margin-bottom: 6px;
+}
+
+.receipt-head h1 {
+  font-size: 1.25em;
+  font-weight: 800;
+  margin: 0 0 2px;
+}
+
+.receipt-logo {
+  max-height: 64px;
+  max-width: 60%;
+  margin: 0 auto 4px;
+  object-fit: contain;
+}
+
+.receipt-muted {
+  margin: 0;
+  font-size: 0.85em;
+  color: #333;
+}
+
+.receipt-sep {
+  border-top: 1px dashed #000;
+  margin: 6px 0;
+}
+
+.receipt-meta > div,
+.receipt-lines li > div,
+.receipt-totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.receipt-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.receipt-lines li {
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+  break-inside: avoid;
+}
+
+.receipt-lines span {
+  white-space: nowrap;
+}
+
+.receipt-total-line {
+  font-weight: 800;
+  font-size: 1.1em;
+  border-top: 1px solid #000;
+  padding-top: 3px;
+  margin-top: 3px;
+}
+
+.receipt-due {
+  font-weight: 700;
+}
+
+.receipt-foot {
+  text-align: center;
+  margin-top: 8px;
+}
+
+.receipt-foot p {
+  margin: 2px 0;
 }
 
 @media print {
-  /* On masque l'application, on ne montre que le reçu */
-  body > #root {
+  /* On ne montre que le ticket : ni l'application, ni les fenêtres ouvertes par-dessus. */
+  body > *:not(.print-receipt, iframe) {
     display: none !important;
   }
 
+  /* Noir sur blanc même depuis le thème sombre, marges comprises. */
   html,
   body {
+    min-height: 0 !important;
+    overflow: visible !important;
     background: #fff !important;
+    color-scheme: light !important;
   }
 
   .print-receipt {
-    display: block !important;
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    color: #000;
-    font-family: var(--app-font);
-  }
-
-  .print-receipt[data-format="thermique"] {
-    page: thermique;
-  }
-
-  .receipt-body {
-    margin: 0 auto;
-    color: #000;
-  }
-
-  .receipt-thermique {
-    width: 72mm;
-    font-size: 11px;
-    line-height: 1.35;
-  }
-
-  .receipt-a4 {
-    width: 100%;
-    max-width: 180mm;
-    font-size: 12px;
-  }
-
-  .receipt-head {
-    text-align: center;
-    margin-bottom: 6px;
-  }
-
-  .receipt-head h1 {
-    font-size: 1.25em;
-    font-weight: 800;
-    margin: 0 0 2px;
-  }
-
-  .receipt-logo {
-    max-height: 64px;
-    max-width: 60%;
-    margin: 0 auto 4px;
-    object-fit: contain;
-  }
-
-  .receipt-muted {
-    margin: 0;
-    font-size: 0.85em;
-    color: #333;
-  }
-
-  .receipt-sep {
-    border-top: 1px dashed #000;
-    margin: 6px 0;
-  }
-
-  .receipt-meta > div,
-  .receipt-totals > div {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .receipt-lines {
-    width: 100%;
-    border-collapse: collapse;
-  }
-
-  .receipt-lines th,
-  .receipt-lines td {
-    text-align: right;
-    padding: 2px 0;
-    vertical-align: top;
-  }
-
-  .receipt-lines th:first-child,
-  .receipt-lines td:first-child {
-    text-align: left;
-  }
-
-  .receipt-lines thead th {
-    border-bottom: 1px solid #000;
-    font-size: 0.85em;
-    text-transform: uppercase;
-  }
-
-  .receipt-total-line {
-    font-weight: 800;
-    font-size: 1.1em;
-    border-top: 1px solid #000;
-    padding-top: 3px;
-    margin-top: 3px;
-  }
-
-  .receipt-due {
-    font-weight: 700;
-  }
-
-  .receipt-foot {
-    text-align: center;
-    margin-top: 8px;
-  }
-
-  .receipt-foot p {
-    margin: 2px 0;
-  }
-
-  /* Impression planches et rouleaux de codes-barres */
-  #printable-barcode-sheet {
-    display: grid !important;
-    width: 100% !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    background: transparent !important;
-    box-shadow: none !important;
-  }
-
-  .barcode-sticker {
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-    border: 1px solid #999 !important;
-    background: #fff !important;
-    color: #000 !important;
+    display: block;
   }
 }

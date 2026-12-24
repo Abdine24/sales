@@ -7,9 +7,8 @@ WORKDIR /app
 # télécharger son propre binaire incompatible. `font-noto` est nécessaire pour que les accents
 # français (é, è, à...) s'affichent correctement dans les PDF générés — sans lui, Chromium les
 # rend en tofu (rectangles vides) faute de police couvrant ces caractères.
-# `font-liberation` fournit Liberation Sans (licence OFL), aux dimensions exactes d'Arial :
-# fontconfig la substitue automatiquement à « Arial », la police des factures PDF (Arial
-# elle-même n'est pas redistribuable).
+# La police des factures, Inter, est embarquée dans le code (src/fonts) ; `font-liberation` et
+# `font-noto` prennent le relais pour la pagination et les caractères absents d'Inter.
 RUN apk add --no-cache chromium nss freetype harfbuzz ttf-freefont font-noto font-liberation
 ENV PUPPETEER_SKIP_DOWNLOAD=true
 # Le nom du binaire Chromium fourni par Alpine a changé selon les versions (chromium-browser
@@ -20,8 +19,9 @@ RUN CHROMIUM_BIN="$(command -v chromium || command -v chromium-browser)" \
     && ln -sf "$CHROMIUM_BIN" /usr/local/bin/chromium-for-puppeteer
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chromium-for-puppeteer
 
-COPY package.json ./
-RUN npm install --omit=dev
+# `npm ci` installe exactement les versions testées, celles de package-lock.json.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
 COPY src ./src
 

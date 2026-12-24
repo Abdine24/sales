@@ -31,9 +31,7 @@ const resolveCurrentPersonnel = async (): Promise<Personnel> => {
   }
 };
 
-// `_username` : affiché par le formulaire mais pas utilisé pour la connexion (seuls l'email et
-// le mot de passe le sont) — paramètre gardé pour ne pas changer l'appel dans AuthGate.tsx.
-export const authenticate = async (_username: string, email: string, password: string) => {
+export const authenticate = async (email: string, password: string) => {
   if (!isSupabaseConfigured()) {
     throw new Error('Supabase doit être configuré pour se connecter.');
   }
@@ -44,7 +42,7 @@ export const authenticate = async (_username: string, email: string, password: s
   const targetEmail = email.trim().toLowerCase();
 
   if (!targetEmail || !targetEmail.includes('@')) {
-    throw new Error('Veuillez saisir votre adresse email.');
+    throw new Error('Cette adresse e-mail est incorrecte.');
   }
 
   const result = await signInWithPassword(targetEmail, password);
@@ -52,9 +50,11 @@ export const authenticate = async (_username: string, email: string, password: s
   if (!result.success) {
     let msg = result.message || 'Identifiants incorrects.';
     if (msg.toLowerCase().includes('invalid login credentials')) {
-      msg = 'Nom d’utilisateur, email ou mot de passe incorrect.';
+      msg = 'Adresse e-mail ou mot de passe incorrect.';
     } else if (msg.toLowerCase().includes('email not confirmed')) {
-      msg = 'Veuillez confirmer votre adresse email avant de vous connecter.';
+      msg = "Confirme d'abord ton adresse e-mail avec le message reçu.";
+    } else if (/fetch|network/i.test(msg)) {
+      msg = 'Connexion impossible. Vérifie ta connexion internet et réessaie.';
     }
     throw new Error(msg);
   }
@@ -73,7 +73,7 @@ export const completePasswordReset = async (newPassword: string): Promise<Person
   return resolveCurrentPersonnel();
 };
 
-export const createPrincipal = async (nom: string, username: string, email: string, password: string, cle: string) => {
+export const createPrincipal = async (nom: string, email: string, password: string, cle: string) => {
   const validation = await validateLicenseKey(cle);
   if (!validation.valid) {
     throw new Error(validation.reason || 'Clé de licence invalide.');
@@ -82,7 +82,6 @@ export const createPrincipal = async (nom: string, username: string, email: stri
   if (!isSupabaseConfigured()) {
     throw new Error('Supabase doit être configuré pour activer une boutique.');
   }
-  const normalizedUsername = username.trim().toLowerCase();
   const normalizedEmail = email.trim().toLowerCase();
 
   // À ce stade l'email a déjà été vérifié par OTP (voir AuthGate), ce qui a ouvert une
@@ -99,12 +98,10 @@ export const createPrincipal = async (nom: string, username: string, email: stri
   // Crée le profil admin/principal, lié dès sa création au compte Supabase qu'on vient d'activer.
   await apiPost('/personnel', {
     nom: nom.trim(),
-    username: normalizedUsername,
     email: normalizedEmail,
     role: 'admin',
     actif: true,
     principal: true,
-    supabase_user_id: passwordResult.userId,
   });
 
   return resolveCurrentPersonnel();

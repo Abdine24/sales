@@ -2,13 +2,14 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { AppSettings } from '../db/db';
 import { formatCfa } from '../utils/currency';
-
-export type ReceiptFormat = 'thermique' | 'a4';
+import { nomMode } from '../utils/paiements';
+import { formatQuantite, montantLigne } from '../utils/unites';
 
 export interface ReceiptLine {
   nom: string;
   variante?: string;
   quantite: number;
+  unite?: string | null;
   prix_unitaire: number;
 }
 
@@ -29,25 +30,16 @@ export interface ReceiptData {
 
 interface Props {
   data: ReceiptData;
-  format: ReceiptFormat;
   settings?: AppSettings | null;
 }
 
-const paiementLabel = (methode?: string) => {
-  if (methode === 'mobile_money') return 'Mobile money';
-  if (methode === 'virement') return 'Virement';
-  if (methode === 'especes') return 'Espèces';
-  return methode ?? '—';
-};
-
 /**
- * Reçu imprimable. Rendu via un portail sur <body> pour échapper à `#root`,
+ * Ticket de caisse imprimable (rouleau de 80 mm). Rendu via un portail sur <body> pour échapper à `#root`,
  * masqué à l'écran et révélé uniquement par les règles `@media print`
  * (voir `.print-receipt` dans index.css).
  */
-export const ReceiptPrint: React.FC<Props> = ({ data, format, settings }) => {
-  const sousTotal = data.lignes.reduce((sum, l) => sum + l.prix_unitaire * l.quantite, 0);
-  const nbArticles = data.lignes.reduce((sum, l) => sum + l.quantite, 0);
+export const ReceiptPrint: React.FC<Props> = ({ data, settings }) => {
+  const sousTotal = data.lignes.reduce((sum, l) => sum + montantLigne(l.quantite, l.prix_unitaire), 0);
 
   const showLogo = settings?.ticket_show_logo !== false;
   const showVendeur = settings?.ticket_show_vendeur !== false;
@@ -57,8 +49,8 @@ export const ReceiptPrint: React.FC<Props> = ({ data, format, settings }) => {
   const footerMessage = settings?.ticket_footer_message || 'Merci de votre visite !';
 
   const content = (
-    <div className="print-receipt" data-format={format} aria-hidden="true">
-      <div className={`receipt-body receipt-${format}`}>
+    <div className="print-receipt" aria-hidden="true">
+      <div className="receipt-body">
         <header className="receipt-head">
           {showLogo && settings?.logo_url ? (
             <img src={settings.logo_url} alt="" className="receipt-logo" />
@@ -79,37 +71,35 @@ export const ReceiptPrint: React.FC<Props> = ({ data, format, settings }) => {
           <div><span>Date</span><span>{new Date(data.date).toLocaleString('fr-FR')}</span></div>
           {data.client_nom ? <div><span>Client</span><span>{data.client_nom}</span></div> : null}
           {showVendeur && data.vendeur_nom ? <div><span>Vendeur</span><span>{data.vendeur_nom}</span></div> : null}
-          <div><span>Paiement</span><span>{paiementLabel(data.methode_paiement)}</span></div>
+          <div><span>Paiement</span><span>{nomMode(data.methode_paiement)}</span></div>
         </div>
 
         <div className="receipt-sep" />
 
-        <table className="receipt-lines">
-          <thead>
-            <tr><th>Article</th><th>Qté</th><th>P.U.</th><th>Total</th></tr>
-          </thead>
-          <tbody>
-            {data.lignes.map((l, i) => (
-              <tr key={i}>
-                <td>{l.nom}{l.variante ? ` (${l.variante})` : ''}</td>
-                <td>{l.quantite}</td>
-                <td>{formatCfa(l.prix_unitaire)}</td>
-                <td>{formatCfa(l.prix_unitaire * l.quantite)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {/* Le détail sous le nom : un prix long ne déborde jamais, même sur un rouleau étroit. */}
+        <ul className="receipt-lines">
+          {data.lignes.map((l, i) => (
+            <li key={i}>
+              {l.nom}{l.variante ? ` (${l.variante})` : ''}
+              <div><span>{formatQuantite(l.quantite, l.unite)} × {formatCfa(l.prix_unitaire)}</span><span>{formatCfa(montantLigne(l.quantite, l.prix_unitaire))}</span></div>
+            </li>
+          ))}
+        </ul>
 
         <div className="receipt-sep" />
 
         <div className="receipt-totals">
-          <div><span>Sous-total ({nbArticles} art.)</span><span>{formatCfa(sousTotal)}</span></div>
-          {data.remise ? <div><span>Remise</span><span>- {formatCfa(data.remise)}</span></div> : null}
-          <div className="receipt-total-line"><span>TOTAL</span><span>{formatCfa(data.total)}</span></div>
+          {data.remise ? (
+            <>
+              <div><span>Sous-total</span><span>{formatCfa(sousTotal)}</span></div>
+              <div><span>Remise</span><span>− {formatCfa(data.remise)}</span></div>
+            </>
+          ) : null}
+          <div className="receipt-total-line"><span>Total</span><span>{formatCfa(data.total)}</span></div>
           <div><span>Payé</span><span>{formatCfa(data.montant_paye)}</span></div>
           {data.reste_a_payer > 0
             ? <div className="receipt-due"><span>Reste à payer</span><span>{formatCfa(data.reste_a_payer)}</span></div>
-            : <div><span>Rendu</span><span>{formatCfa(Math.max(0, data.montant_paye - data.total))}</span></div>}
+            : null}
         </div>
 
         <div className="receipt-sep" />

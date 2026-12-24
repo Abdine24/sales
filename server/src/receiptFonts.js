@@ -1,14 +1,17 @@
-// Police des factures PDF : Arial, comme le site. Arial n'est pas redistribuable, donc aucun
-// fichier n'est embarqué : l'image Docker installe Liberation Sans (paquet Alpine
-// `font-liberation`, licence OFL), aux dimensions exactes d'Arial, que fontconfig substitue
-// automatiquement à « Arial » lors du rendu Puppeteer/Chromium. Aucun appel réseau pendant le
-// rendu (un chargement depuis Google Fonts produisait des PDF corrompus/gonflés sur le VPS).
-//
-// Ce module ne contient AUCUN modèle de facture : depuis que tous les templates sont ajoutés par
-// le propriétaire (control_plane.receipt_templates, voir routes/plateforme.js), le serveur n'en
-// embarque plus aucun. Il fournit seulement la pile de polices imposée à tout modèle uploadé
-// (voir receiptTemplate.js, sanitizeTemplateHtml).
+// Police des factures PDF : Inter, comme l'application. Les fichiers (licence OFL, voir
+// fonts/LICENSE-Inter.txt) sont embarqués dans le HTML : aucun appel réseau pendant le rendu, et
+// le même résultat quelle que soit la machine. Un caractère absent d'Inter (nom de client en
+// arabe, par exemple) est rendu par les polices installées dans l'image Docker.
+import { readFileSync } from 'node:fs';
+
+const police = (poids) => {
+  const donnees = readFileSync(new URL(`./fonts/inter-${poids}.ttf`, import.meta.url)).toString('base64');
+  return `@font-face{font-family:Inter;font-weight:${poids};src:url(data:font/ttf;base64,${donnees}) format("truetype");}`;
+};
+
+/** À poser dans une balise <style> du document. */
+export const RECEIPT_FONT_FACES = [400, 600, 700].map(police).join('');
 
 // Noms sans guillemets (identifiants CSS valides) : la pile peut être insérée aussi bien dans une
 // feuille de style que dans un attribut style="..." ou style='...' sans le casser.
-export const RECEIPT_FONT_STACK = 'Arial, Liberation Sans, Helvetica, sans-serif';
+export const RECEIPT_FONT_STACK = 'Inter, Liberation Sans, Noto Sans, sans-serif';

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-
+import { arrondiQuantite, messageQuantite, quantiteValide } from '../unites.js';
 
 export const achatsStockRouter = Router();
 
@@ -8,58 +8,59 @@ achatsStockRouter.get('/', async (req, res) => {
   res.json(rows);
 });
 
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+const estMontant = (value) => value == null || (typeof value === 'number' && Number.isFinite(value) && value >= 0);
+
 // Enregistre un achat fournisseur, incrémente le stock du produit concerné, et met à jour son
-// coût d'achat (et éventuellement son prix de vente) — atomiquement.
+// coût d'achat — atomiquement. Le prix de vente n'est pas touché : il se saisit à la vente.
 achatsStockRouter.post('/', async (req, res) => {
   const body = req.body || {};
-  if (!body.produit_id || !body.quantite || body.quantite <= 0) {
-    return res.status(400).json({ error: 'produit_id et quantite (> 0) sont requis.' });
-  }
+  if (!Number.isInteger(body.produit_id)) throw httpError(400, 'Produit invalide.');
+  if (!estMontant(body.cout_total) || !estMontant(body.cout_unitaire)) throw httpError(400, "Prix d'achat invalide.");
 
-  try {
-    const result = await req.withTenantTransaction(async (client) => {
-      const { rows: produitRows } = await client.query('select * from produits where id=$1 for update', [body.produit_id]);
-      if (produitRows.length === 0) throw Object.assign(new Error('Produit introuvable.'), { status: 404 });
-      const produit = produitRows[0];
-      const coutUnitaire = body.cout_unitaire ?? (body.cout_total && body.quantite ? body.cout_total / body.quantite : null);
-      const nouveauPrix = Number.isFinite(body.nouveau_prix_vente) && body.nouveau_prix_vente > 0 ? body.nouveau_prix_vente : null;
+  const achat = await req.withTenantTransaction(async (client) => {
+    const { rows: produitRows } = await client.query('select * from produits where id=$1 for update', [body.produit_id]);
+    const produit = produitRows[0];
+    if (!produit) throw httpError(404, 'Produit introuvable.');
+    if (!quantiteValide(body.quantite, produit.unite)) {
+      throw httpError(400, `« ${produit.nom} » : ${messageQuantite(produit.unite)}`);
+    }
+    const quantite = arrondiQuantite(body.quantite);
+    const coutUnitaire = body.cout_unitaire ?? (body.cout_total ? body.cout_total / quantite : null);
 
-      if (body.variant_id && produit.variantes_detaillees) {
-        const variantes = produit.variantes_detaillees.map((v) =>
-          v.id === body.variant_id
-            ? { ...v, stock: v.stock + body.quantite, cout_achat_unitaire: coutUnitaire ?? v.cout_achat_unitaire, prix: nouveauPrix ?? v.prix }
-            : v
-        );
-        const stockTotal = variantes.reduce((sum, v) => sum + v.stock, 0);
-        await client.query(
-          'update produits set variantes_detaillees=$1, stock=$2, cout_achat_unitaire=$3 where id=$4',
-          [JSON.stringify(variantes), stockTotal, coutUnitaire, produit.id]
-        );
-      } else {
-        await client.query(
-          `update produits set stock=stock+$1, cout_achat_unitaire=coalesce($2, cout_achat_unitaire),
-             prix=coalesce($3, prix) where id=$4`,
-          [body.quantite, coutUnitaire, nouveauPrix, produit.id]
-        );
-      }
-
-      const { rows } = await client.query(
-        `insert into achats_stock
-          (date, fournisseur_id, fournisseur_nom, produit_id, produit_nom, variant_id, variante,
-           quantite, cout_total, cout_unitaire, zone_id)
-         values (now(),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-         returning *`,
-        [
-          body.fournisseur_id ?? null, body.fournisseur_nom ?? null, body.produit_id,
-          body.produit_nom ?? produit.nom, body.variant_id ?? null, body.variante ?? null,
-          body.quantite, body.cout_total ?? 0, coutUnitaire, body.zone_id ?? null,
-        ]
+    const variantId = produit.variantes_detaillees?.length ? body.variant_id : null;
+    if (variantId) {
+      if (!produit.variantes_detaillees.some((v) => v.id === variantId)) throw httpError(404, 'Variante introuvable.');
+      const variantes = produit.variantes_detaillees.map((v) =>
+        v.id === variantId
+          ? { ...v, stock: arrondiQuantite(v.stock + quantite), cout_achat_unitaire: coutUnitaire ?? v.cout_achat_unitaire }
+          : v
       );
-      return rows[0];
-    });
-    res.status(201).json(result);
-  } catch (err) {
-    if (err.status) return res.status(err.status).json({ error: err.message });
-    throw err;
-  }
+      await client.query(
+        'update produits set variantes_detaillees=$1, stock=$2, cout_achat_unitaire=coalesce($3, cout_achat_unitaire) where id=$4',
+        [JSON.stringify(variantes), arrondiQuantite(variantes.reduce((sum, v) => sum + v.stock, 0)), coutUnitaire, produit.id]
+      );
+    } else {
+      if (produit.variantes_detaillees?.length) throw httpError(400, `Choisis la variante de « ${produit.nom} » à approvisionner.`);
+      await client.query(
+        'update produits set stock=stock+$1, cout_achat_unitaire=coalesce($2, cout_achat_unitaire) where id=$3',
+        [quantite, coutUnitaire, produit.id]
+      );
+    }
+
+    const { rows } = await client.query(
+      `insert into achats_stock
+        (date, fournisseur_id, fournisseur_nom, produit_id, produit_nom, variant_id, variante,
+         quantite, unite, cout_total, cout_unitaire, zone_id)
+       values (now(),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       returning *`,
+      [
+        body.fournisseur_id ?? null, body.fournisseur_nom ?? null, produit.id, produit.nom,
+        variantId ?? null, body.variante ?? null, quantite, produit.unite,
+        body.cout_total ?? 0, coutUnitaire, body.zone_id ?? null,
+      ]
+    );
+    return rows[0];
+  });
+  res.status(201).json(achat);
 });

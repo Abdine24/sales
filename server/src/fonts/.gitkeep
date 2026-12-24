@@ -1,7 +1,0 @@
-Aucune police n'est embarquée dans les PDF de facture : ils utilisent Arial, comme le site.
-Arial n'étant pas redistribuable, l'image Docker installe Liberation Sans (paquet Alpine
-`font-liberation`, licence OFL), aux dimensions exactes d'Arial, que fontconfig substitue
-automatiquement à « Arial » — voir server/Dockerfile et server/src/receiptFonts.js.
-
-Ne pas déposer ici de polices sous licence propriétaire (SF Pro, Arial, Segoe UI...) : tout ce
-dossier est versionné sur GitHub et copié dans l'image Docker.

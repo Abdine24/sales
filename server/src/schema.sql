@@ -19,12 +19,13 @@ create table if not exists categories (
 create table if not exists produits (
   id serial primary key,
   nom text not null,
+  unite text not null default 'piece',
   prix numeric(12,2) not null default 0,
   cout_achat_unitaire numeric(12,2),
-  stock integer not null default 0,
+  stock numeric(14,3) not null default 0,
   code_barres text,
   categorie text,
-  min_stock integer not null default 0,
+  min_stock numeric(14,3) not null default 0,
   image_url text,
   variantes jsonb,
   is_variable boolean not null default false,
@@ -103,7 +104,8 @@ create table if not exists lignes_vente (
   variant_id text,
   produit_nom text not null,
   variante text,
-  quantite integer not null,
+  quantite numeric(14,3) not null,
+  unite text not null default 'piece',
   prix_unitaire numeric(12,2) not null,
   cout_unitaire numeric(12,2)
 );
@@ -119,7 +121,8 @@ create table if not exists achats_stock (
   produit_nom text,
   variant_id text,
   variante text,
-  quantite integer not null,
+  quantite numeric(14,3) not null,
+  unite text not null default 'piece',
   cout_total numeric(12,2) not null default 0,
   cout_unitaire numeric(12,2),
   zone_id integer references zones(id) on delete set null
@@ -133,9 +136,10 @@ create table if not exists ajustements_stock (
   produit_nom text not null,
   variant_id text,
   variante text,
-  ancien_stock integer not null,
-  nouveau_stock integer not null,
-  delta integer not null,
+  unite text not null default 'piece',
+  ancien_stock numeric(14,3) not null,
+  nouveau_stock numeric(14,3) not null,
+  delta numeric(14,3) not null,
   motif text not null check (motif in ('inventaire', 'casse', 'perte_vol', 'don_promo', 'autre')),
   commentaire text,
   zone_id integer references zones(id) on delete set null,
@@ -209,11 +213,11 @@ create table if not exists settings (
   whatsapp_custom_message text,
   whatsapp_auto_open boolean default false,
   receipt_template_id text,
-  saisie_prix_a_la_vente boolean default false,
+  saisie_prix_a_la_vente boolean default true,
   afficher_remise boolean default true,
   logo_data bytea,
   logo_mime text,
-  police_affichage text default 'arial'
+  unites jsonb
 );
 
 create table if not exists licence (
@@ -226,11 +230,36 @@ create table if not exists licence (
 );
 alter table licence add column if not exists trial_used boolean not null default false;
 alter table settings add column if not exists receipt_template_id text;
-alter table settings add column if not exists saisie_prix_a_la_vente boolean default false;
+alter table settings add column if not exists saisie_prix_a_la_vente boolean default true;
 alter table settings add column if not exists afficher_remise boolean default true;
 alter table settings add column if not exists logo_data bytea;
 alter table settings add column if not exists logo_mime text;
-alter table settings add column if not exists police_affichage text default 'arial';
+alter table settings add column if not exists unites jsonb;
+
+-- Unités de vente (pièce, kg, litre, mètre — voir unites.js). Les quantités, entières à
+-- l'origine, passent en numeric pour vendre 1,5 kg ou 2,40 m. Les produits existants restent à la
+-- pièce. La conversion n'a lieu qu'une fois : changer le type verrouille la table, et ce fichier
+-- est rejoué à chaque démarrage de l'API.
+do $$
+declare
+  c record;
+begin
+  for c in
+    select table_name, column_name from information_schema.columns
+    where table_schema = current_schema() and data_type = 'integer'
+      and (table_name, column_name) in (
+        ('produits', 'stock'), ('produits', 'min_stock'), ('lignes_vente', 'quantite'),
+        ('achats_stock', 'quantite'), ('ajustements_stock', 'ancien_stock'),
+        ('ajustements_stock', 'nouveau_stock'), ('ajustements_stock', 'delta')
+      )
+  loop
+    execute format('alter table %I alter column %I type numeric(14,3)', c.table_name, c.column_name);
+  end loop;
+end $$;
+alter table produits add column if not exists unite text not null default 'piece';
+alter table lignes_vente add column if not exists unite text not null default 'piece';
+alter table achats_stock add column if not exists unite text not null default 'piece';
+alter table ajustements_stock add column if not exists unite text not null default 'piece';
 
 -- Notifications in-app (cloche dans la navbar). target_role='admin' = diffusée à tous les
 -- admins ; lue par n'importe lequel d'entre eux la marque lue pour tous (équipes admin

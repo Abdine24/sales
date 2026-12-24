@@ -1,0 +1,73 @@
+import React from 'react';
+import { Minus, Plus } from 'lucide-react';
+import { arrondiQuantite, formatQuantite, parseQuantite, quantiteEnTexte, uniteDe } from '../../utils/unites';
+
+interface ChampQuantiteProps {
+  id?: string;
+  unite?: string | null;
+  /** Texte saisi (et non un nombre) : « 1, » doit pouvoir s'écrire en route vers « 1,5 ». */
+  valeur: string;
+  onChange: (valeur: string) => void;
+  /** Quantité maximale : les boutons ne la dépassent pas. */
+  max?: number;
+  autoFocus?: boolean;
+  /** Affiche les quantités courantes (250 g, 1 kg…). */
+  raccourcis?: boolean;
+}
+
+/** Quantité : boutons − et + autour d'un champ, unité affichée dans le champ. */
+export const ChampQuantite: React.FC<ChampQuantiteProps> = ({ id, unite, valeur, onChange, max = Infinity, autoFocus, raccourcis = true }) => {
+  const u = uniteDe(unite);
+  const actuelle = parseQuantite(valeur);
+  const changer = (delta: number) => {
+    const base = Number.isNaN(actuelle) ? 0 : actuelle;
+    onChange(quantiteEnTexte(Math.min(max, Math.max(0, arrondiQuantite(base + delta)))));
+  };
+  const bouton = 'flex h-12 w-12 shrink-0 items-center justify-center text-ink active:bg-surface-muted disabled:opacity-35';
+
+  return (
+    <div>
+      <div className="champ-saisie flex h-12 items-stretch overflow-hidden rounded-lg !p-0 focus-within:border-accent">
+        <button type="button" onClick={() => changer(-1)} disabled={!(actuelle > 0)} aria-label="Diminuer" className={`${bouton} border-r border-line`}>
+          <Minus className="h-5 w-5" />
+        </button>
+        <span className="relative flex min-w-0 flex-1 items-center">
+          <input
+            id={id}
+            type="text"
+            inputMode={u.decimales ? 'decimal' : 'numeric'}
+            autoComplete="off"
+            data-focus-initial={autoFocus || undefined}
+            value={valeur}
+            onChange={(e) => onChange(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            aria-label={id ? undefined : 'Quantité'}
+            className={`h-full w-full bg-transparent text-center text-lg font-semibold text-ink outline-none ${u.symbole ? 'px-9' : 'px-2'}`}
+          />
+          {u.symbole && <span className="pointer-events-none absolute right-3 text-base text-ink-muted">{u.symbole}</span>}
+        </span>
+        <button type="button" onClick={() => changer(1)} disabled={actuelle >= max} aria-label="Augmenter" className={`${bouton} border-l border-line`}>
+          <Plus className="h-5 w-5" />
+        </button>
+      </div>
+      {raccourcis && u.raccourcis.length > 0 && (
+        <div className="mt-2 grid grid-cols-4 gap-2">
+          {u.raccourcis.map((r) => (
+            <button
+              key={r.valeur}
+              type="button"
+              disabled={r.valeur > max}
+              onClick={() => onChange(quantiteEnTexte(r.valeur))}
+              aria-label={formatQuantite(r.valeur, unite)}
+              className={`h-11 rounded-lg border text-sm font-medium disabled:opacity-35 md:h-9 ${
+                actuelle === r.valeur ? 'border-accent bg-accent-soft text-accent-ink' : 'border-line-strong bg-surface text-ink active:bg-surface-muted'
+              }`}
+            >
+              {r.libelle}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,8 +1,10 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Personnel } from '../db/db';
-import { apiGet } from '../services/api';
+import { ApiError, apiGet } from '../services/api';
 import { getSupabase, isSupabaseConfigured } from '../services/supabase';
 import { signOutSupabase } from '../services/supabaseAuth';
+import { Button } from '../components/ui/Button';
+import { EtatVide } from '../components/ui/EtatVide';
 
 interface AuthContextType {
   personnel: Personnel | null;
@@ -12,49 +14,87 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+/** Une session gardée sur l'appareil : la personne était connectée à la dernière utilisation. */
+const sessionGardee = () => {
+  try {
+    return Object.keys(localStorage).some((cle) => /^sb-.+-auth-token$/.test(cle));
+  } catch {
+    return false;
+  }
+};
+
+type Etat = 'chargement' | 'pret' | 'injoignable';
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [personnel, setPersonnel] = useState<Personnel | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [etat, setEtat] = useState<Etat>('chargement');
+  const [essai, setEssai] = useState(0);
 
   useEffect(() => {
-    const loadSession = async () => {
+    let annule = false;
+    const restaurer = async (): Promise<Etat> => {
       // Un lien "réinitialiser mon mot de passe" ouvre lui aussi une session Supabase (de
       // récupération) — on ne doit surtout pas la traiter comme une connexion normale ici,
       // sinon l'utilisateur atterrit directement dans l'app au lieu de choisir un nouveau mot
       // de passe. AuthGate détecte ce cas via l'URL et affiche le bon écran.
       const isPasswordRecoveryLink =
         window.location.hash.includes('type=recovery') || window.location.search.includes('type=recovery');
+      if (!isSupabaseConfigured() || isPasswordRecoveryLink) return 'pret';
 
-      // La session vient désormais de Supabase (persistée par son propre SDK) — plus d'un
-      // identifiant local dans sessionStorage. Une session Supabase active ne veut pas
-      // forcément dire qu'un profil personnel existe déjà pour ce compte (ex: lien coupé
-      // entre-temps par un admin) : /personnel/me tranche.
-      if (isSupabaseConfigured() && !isPasswordRecoveryLink) {
-        try {
-          const supabase = await getSupabase();
-          const { data } = await supabase.auth.getSession();
-          if (data.session) {
-            const activePersonnel = await apiGet<Personnel>('/personnel/me');
-            if (activePersonnel?.actif) {
-              setPersonnel(activePersonnel);
-            }
-          }
-        } catch {
-          // Pas de session valide ou pas de profil pour ce compte -> reste déconnecté.
-        }
+      // Sans réseau, ou si le serveur ne répond pas, la personne reste connectée : on attend le
+      // retour de la connexion au lieu de lui redemander son mot de passe.
+      if (!navigator.onLine && sessionGardee()) return 'injoignable';
+      try {
+        const supabase = await getSupabase();
+        const { data } = await supabase.auth.getSession();
+        // Jeton expiré et renouvellement impossible faute de réseau : Supabase garde la session.
+        if (!data.session) return sessionGardee() ? 'injoignable' : 'pret';
+        // Une session active ne veut pas dire qu'un profil existe encore pour ce compte (accès
+        // retiré entre-temps par l'administrateur) : /personnel/me tranche.
+        const profil = await apiGet<Personnel>('/personnel/me');
+        if (!annule && profil?.actif) setPersonnel(profil);
+        return 'pret';
+      } catch (err) {
+        const refuse = err instanceof ApiError && err.status !== undefined && err.status < 500;
+        return !refuse && sessionGardee() ? 'injoignable' : 'pret';
       }
-      setLoading(false);
     };
-    loadSession();
-  }, []);
+    restaurer().then((resultat) => {
+      if (!annule) setEtat(resultat);
+    });
+    return () => {
+      annule = true;
+    };
+  }, [essai]);
+
+  // Nouvel essai dès que le réseau revient, et toutes les 10 secondes s'il est là mais trop faible.
+  useEffect(() => {
+    if (etat !== 'injoignable') return;
+    const reessayer = () => setEssai((n) => n + 1);
+    window.addEventListener('online', reessayer);
+    const minuterie = window.setInterval(reessayer, 10_000);
+    return () => {
+      window.removeEventListener('online', reessayer);
+      window.clearInterval(minuterie);
+    };
+  }, [etat]);
 
   const logout = () => {
     signOutSupabase();
     setPersonnel(null);
   };
 
-  if (loading) {
-    return <div className="min-h-[100dvh] bg-slate-950 flex items-center justify-center">Chargement...</div>;
+  if (etat === 'chargement') {
+    return <div className="flex min-h-[100dvh] items-center justify-center bg-canvas text-base text-ink-muted">Chargement…</div>;
+  }
+  if (etat === 'injoignable') {
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-canvas px-5">
+        <EtatVide titre="Pas de connexion" action={<Button onClick={() => { setEtat('chargement'); setEssai((n) => n + 1); }}>Réessayer</Button>}>
+          Ton compte reste ouvert. L'application reviendra dès que le réseau sera de retour.
+        </EtatVide>
+      </div>
+    );
   }
 
   return (

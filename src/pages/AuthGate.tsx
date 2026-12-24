@@ -1,25 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import {
-  KeyRound,
-  LockKeyhole,
-  LogIn,
-  UserPlus,
-  Mail,
-  User,
-  ShieldCheck,
-  ArrowLeft,
-  RotateCw,
-  CheckCircle2,
-  Sparkles,
-  Send,
-  ShieldAlert,
-  Eye,
-  EyeOff,
-  Store,
-  MessageCircle,
-  FileText,
-  HelpCircle,
-} from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { authenticate, createPrincipal, completePasswordReset } from '../services/localAuth';
 import { sendEmailOtp, verifyEmailOtp } from '../services/authService';
 import { sendPasswordResetEmail, subscribeToAuthEvents } from '../services/supabaseAuth';
@@ -28,6 +8,9 @@ import { apiGetPublic, apiPostPublic } from '../services/api';
 import { isPlatformLandingHost, buildBoutiqueUrl, isReservedBoutiqueSlug } from '../services/tenant';
 import { getPlatformConfig, buildWhatsappUrl, DEFAULT_CONTACT_MESSAGE } from '../services/platformConfig';
 import { Button } from '../components/ui/Button';
+import { CHAMP, Champ } from '../components/ui/Champ';
+import { MarcheInstallation } from '../components/InstallPrompt';
+import { useModeInstallation } from '../utils/installation';
 import { TermsModal } from '../components/TermsModal';
 import { HelpGuideModal } from '../components/HelpGuideModal';
 import { useAuth } from '../hooks/useAuth';
@@ -48,40 +31,68 @@ const slugify = (nom: string) =>
 // Même message que le refus côté serveur (server/src/routes/boutiques.js).
 const ADRESSE_RESERVEE = 'Cette adresse est réservée par Azanga — choisis-en une autre.';
 
-// Champ mot de passe avec bouton afficher/masquer — évite les erreurs de saisie silencieuses
-// (fautes de frappe, mauvaise touche, clavier différent) qui ont causé plusieurs blocages de
-// compte pendant les tests de ce site.
-const PasswordField: React.FC<{
+// Champ mot de passe avec bouton afficher/masquer : évite les erreurs de saisie silencieuses
+// (faute de frappe, clavier différent) qui ont bloqué plusieurs comptes.
+const ChampMotDePasse: React.FC<{
+  label: string;
   value: string;
   onChange: (value: string) => void;
-  placeholder?: string;
-  autoFocus?: boolean;
-}> = ({ value, onChange, placeholder, autoFocus }) => {
+  aide?: string;
+  nouveau?: boolean;
+}> = ({ label, value, onChange, aide, nouveau }) => {
   const [visible, setVisible] = useState(false);
   return (
-    <div className="relative">
-      <LockKeyhole className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
-      <input
-        required
-        autoFocus={autoFocus}
-        type={visible ? 'text' : 'password'}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="w-full glass-input pl-10 pr-10 py-3 rounded-xl text-sm text-slate-900 dark:text-white"
-      />
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={() => setVisible((prev) => !prev)}
-        className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
-        title={visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-      >
-        {visible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-      </button>
-    </div>
+    <Champ label={label} aide={aide}>
+      {(id) => (
+        <span className="relative block">
+          <input
+            id={id}
+            required
+            type={visible ? 'text' : 'password'}
+            autoComplete={nouveau ? 'new-password' : 'current-password'}
+            autoCapitalize="none"
+            autoCorrect="off"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            className={`${CHAMP} pr-12`}
+          />
+          <button
+            type="button"
+            onClick={() => setVisible((v) => !v)}
+            aria-label={visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+            className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-ink-muted"
+          >
+            {visible ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+          </button>
+        </span>
+      )}
+    </Champ>
   );
 };
+
+const ChampEmail: React.FC<{ value: string; onChange: (value: string) => void; aide?: string }> = ({ value, onChange, aide }) => (
+  <Champ label="Adresse e-mail" aide={aide}>
+    {(id) => (
+      <input
+        id={id}
+        required
+        type="email"
+        autoComplete="email"
+        autoCapitalize="none"
+        autoCorrect="off"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={CHAMP}
+      />
+    )}
+  </Champ>
+);
+
+const Erreur: React.FC<{ children: React.ReactNode }> = ({ children }) =>
+  children ? <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">{children}</p> : null;
+
+const PIED = 'min-h-11 text-sm text-ink-muted active:opacity-60 md:min-h-9';
+const LIEN = 'min-h-11 text-base font-medium text-accent-ink active:opacity-60 disabled:text-ink-muted md:min-h-9 md:text-sm';
 
 export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { personnel, setPersonnel } = useAuth();
@@ -127,15 +138,16 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   // Form Fields
   const [nom, setNom] = useState('');
-  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  // Par défaut, la boutique s'ouvre sur l'essai gratuit : la clé n'est demandée qu'à qui en a une.
   const [cle, setCle] = useState('');
+  const [avecCle, setAvecCle] = useState(false);
+  const [installation, setInstallation] = useState(false);
+  const modeInstallation = useModeInstallation();
 
   // OTP Fields
   const [otpCode, setOtpCode] = useState('');
-  const [isSimulatedOtp, setIsSimulatedOtp] = useState(false);
-  const [simulatedCode, setSimulatedCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
 
   // Mot de passe oublié
@@ -156,10 +168,14 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   // tant que la réponse n'est pas arrivée (ou en cas d'échec) : le lien reste alors proposé,
   // pour ne jamais bloquer l'activation d'une boutique neuve.
   const [boutiqueActivee, setBoutiqueActivee] = useState<boolean | null>(null);
+  const [boutique, setBoutique] = useState('');
   useEffect(() => {
     if (isPlatformLandingHost()) return;
-    apiGetPublic<{ activee: boolean }>('/licences/activation')
-      .then((result) => setBoutiqueActivee(result.activee))
+    apiGetPublic<{ activee: boolean; nom?: string | null }>('/licences/activation')
+      .then((result) => {
+        setBoutiqueActivee(result.activee);
+        setBoutique(result.nom || '');
+      })
       .catch(() => setBoutiqueActivee(null));
   }, []);
 
@@ -188,14 +204,6 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     return () => unsubscribe?.();
   }, []);
 
-  // NB : les anciens raccourcis dev (comptes de démo pré-remplis, activation sans OTP) ont
-  // été retirés — depuis que l'auth passe entièrement par Supabase (plus de repli Dexie),
-  // ils créaient des comptes fantômes qui ne pouvaient plus jamais se connecter (l'activation
-  // sans OTP en particulier : createPrincipal() a besoin d'une session Supabase déjà ouverte
-  // par l'OTP pour attacher le mot de passe, donc la sauter cassait tout). Pour tester
-  // rapidement : connecte-toi avec un vrai compte admin, puis crée des comptes de test via
-  // Personnel.tsx (mot de passe choisi par toi, compte réel immédiatement utilisable).
-
   if (personnel) {
     return <>{children}</>;
   }
@@ -216,7 +224,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       });
       window.location.href = buildBoutiqueUrl(result.slug);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Impossible de créer la boutique pour le moment.');
+      setError(err instanceof Error ? err.message : "La boutique n'a pas pu être créée. Réessaie dans un instant.");
       setLoading(false);
     }
   };
@@ -299,14 +307,16 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) {
-      setError('Veuillez saisir une adresse email valide.');
+      setError('Cette adresse e-mail est incorrecte.');
       return;
     }
 
     setLoading(true);
     try {
       // Validation préalable de la licence
-      const licenseCheck = await validateLicenseKey(cle);
+      const cleActivation = avecCle ? cle : await requestTrialLicenseKey();
+      setCle(cleActivation);
+      const licenseCheck = await validateLicenseKey(cleActivation);
       if (!licenseCheck.valid) {
         throw new Error(licenseCheck.reason || 'Clé de licence invalide.');
       }
@@ -317,8 +327,6 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
         throw new Error(res.message);
       }
 
-      setIsSimulatedOtp(Boolean(res.isSimulated));
-      setSimulatedCode(res.simulatedCode || '');
       setInfoMessage(res.message);
       setResendCooldown(60);
       setActivationStep('otp');
@@ -340,8 +348,6 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       if (!res.success) {
         throw new Error(res.message);
       }
-      setIsSimulatedOtp(Boolean(res.isSimulated));
-      setSimulatedCode(res.simulatedCode || '');
       setInfoMessage(`Nouveau code envoyé à ${email}.`);
       setResendCooldown(60);
     } catch (err) {
@@ -358,7 +364,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
     const cleanOtp = otpCode.trim().replace(/\s+/g, '');
     if (cleanOtp.length < 6) {
-      setError('Veuillez saisir les 6 chiffres du code reçu par email.');
+      setError('Écris les 6 chiffres du code reçu par e-mail.');
       return;
     }
 
@@ -371,7 +377,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       }
 
       // Création du compte administrateur et activation de la licence
-      const created = await createPrincipal(nom, username, email, password, cle);
+      const created = await createPrincipal(nom, email, password, cle);
       if (!created) throw new Error('Création impossible du compte admin.');
 
       setPersonnel(created);
@@ -388,7 +394,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     setError('');
     setLoading(true);
     try {
-      const loggedIn = await authenticate(username, email, password);
+      const loggedIn = await authenticate(email, password);
       setPersonnel(loggedIn);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors de la connexion.');
@@ -397,588 +403,221 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
   };
 
+  const changerMode = (nouveau: AuthMode) => {
+    setError('');
+    setInfoMessage('');
+    setActivationStep('form');
+    setMode(nouveau);
+  };
+
+  const titre =
+    mode === 'create-boutique' ? 'Créer ma boutique'
+    : mode === 'login' ? 'Connexion'
+    : mode === 'forgot-password' ? 'Mot de passe oublié'
+    : mode === 'reset-password' ? 'Nouveau mot de passe'
+    : activationStep === 'otp' ? "Vérifie ton adresse e-mail"
+    : 'Ouvrir ma boutique';
+
   return (
-    <div className="min-h-[100dvh] bg-slate-100 dark:bg-slate-950 flex flex-col items-center justify-center p-6 relative">
-      <div className="w-full max-w-md glass-card p-8 rounded-3xl relative overflow-hidden shadow-2xl border border-slate-200/80 dark:border-white/10">
-        {/* Header */}
-        <div className="flex items-center gap-3.5 mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-blue-600 flex items-center justify-center text-white shadow-lg shadow-blue-500/30 shrink-0">
-            {mode === 'create-boutique' ? (
-              <Store className="w-6 h-6" />
-            ) : mode === 'forgot-password' || mode === 'reset-password' ? (
-              <ShieldAlert className="w-6 h-6" />
-            ) : mode === 'activation' && activationStep === 'otp' ? (
-              <ShieldCheck className="w-6 h-6" />
-            ) : (
-              <LockKeyhole className="w-6 h-6" />
-            )}
-          </div>
-          <div>
-            <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white">iVente</h1>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-              {mode === 'create-boutique'
-                ? 'Créer ma boutique'
-                : mode === 'login'
-                ? 'Connexion sécurisée'
-                : mode === 'forgot-password'
-                ? 'Mot de passe oublié'
-                : mode === 'reset-password'
-                ? 'Nouveau mot de passe'
-                : activationStep === 'otp'
-                ? 'Vérification de l’email'
-                : 'Activation de la boutique'}
-            </p>
+    <div className="flex min-h-[100dvh] flex-col bg-surface px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(2.5rem+env(safe-area-inset-top))] sm:items-center sm:justify-center sm:bg-canvas sm:py-10">
+      <div className="w-full sm:max-w-[420px] sm:rounded-2xl sm:border sm:border-line sm:bg-surface sm:p-8">
+        <div className="mb-8 flex items-center gap-3">
+          <img src="pwa-192x192.png" alt="" className="h-11 w-11 rounded-xl" />
+          <div className="min-w-0">
+            <p className="truncate text-base font-semibold text-ink">{boutique || 'iVente Pro'}</p>
+            {boutique && <p className="text-sm text-ink-muted">iVente Pro</p>}
           </div>
         </div>
+        <h1 className="mb-6 text-2xl font-semibold text-ink">{titre}</h1>
 
-        {/* STEP 0 : CRÉATION DE BOUTIQUE (self-service, avant que quoi que ce soit n'existe) */}
         {mode === 'create-boutique' && (
-          <form onSubmit={handleCreateBoutique} className="space-y-4">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Donne un nom à ta boutique — ça devient aussi l'adresse à laquelle ton équipe s'y connectera.
-            </p>
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Nom de la boutique
-              </label>
-              <div className="relative">
-                <Store className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
+          <form onSubmit={handleCreateBoutique} className="space-y-5">
+            <Champ label="Nom de la boutique">
+              {(id) => (
                 <input
+                  id={id}
                   required
-                  autoFocus
+                  autoComplete="organization"
                   value={boutiqueNom}
                   onChange={(e) => {
                     const value = e.target.value;
                     setBoutiqueNom(value);
                     if (!slugEditedManually) setBoutiqueSlug(slugify(value));
                   }}
-                  placeholder="ex: Boutique Fatou"
-                  className="w-full glass-input pl-10 pr-4 py-3 rounded-xl text-sm text-slate-900 dark:text-white"
+                  className={CHAMP}
                 />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Adresse de la boutique
-              </label>
-              <div className="relative">
-                <input
-                  required
-                  pattern="[a-z][a-z0-9-]{2,30}"
-                  title="Lettres minuscules, chiffres et tirets uniquement, doit commencer par une lettre."
-                  value={boutiqueSlug}
-                  onChange={(e) => {
-                    setSlugEditedManually(true);
-                    setBoutiqueSlug(e.target.value.toLowerCase());
-                  }}
-                  placeholder="boutique-fatou"
-                  className="w-full glass-input pl-4 pr-36 py-3 rounded-xl text-sm text-slate-900 dark:text-white font-mono"
-                />
-                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400 pointer-events-none">
-                  .azanga.tech
+              )}
+            </Champ>
+            <Champ
+              label="Adresse de la boutique"
+              aide="C'est le lien que ton équipe ouvrira pour se connecter."
+              erreur={isReservedBoutiqueSlug(boutiqueSlug) ? ADRESSE_RESERVEE : null}
+            >
+              {(id) => (
+                <span className="relative block">
+                  <input
+                    id={id}
+                    required
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    pattern="[a-z][a-z0-9-]{2,30}"
+                    title="Au moins 3 caractères : lettres minuscules, chiffres et tirets, en commençant par une lettre."
+                    value={boutiqueSlug}
+                    onChange={(e) => {
+                      setSlugEditedManually(true);
+                      setBoutiqueSlug(e.target.value.toLowerCase());
+                    }}
+                    className={`${CHAMP} pr-28`}
+                  />
+                  <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-base text-ink-muted md:text-sm">.azanga.tech</span>
                 </span>
-              </div>
-              {isReservedBoutiqueSlug(boutiqueSlug) && (
-                <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">{ADRESSE_RESERVEE}</p>
+              )}
+            </Champ>
+            <Erreur>{error}</Erreur>
+            <Button type="submit" size="lg" className="w-full" loading={loading} disabled={isReservedBoutiqueSlug(boutiqueSlug)}>
+              {loading ? 'Création…' : 'Créer ma boutique'}
+            </Button>
+          </form>
+        )}
+
+        {mode === 'login' && (
+          <form onSubmit={submitLogin} className="space-y-5">
+            <ChampEmail value={email} onChange={setEmail} />
+            <ChampMotDePasse label="Mot de passe" value={password} onChange={setPassword} />
+            <Erreur>{error}</Erreur>
+            <Button type="submit" size="lg" className="w-full" loading={loading}>{loading ? 'Connexion…' : 'Se connecter'}</Button>
+            <div className="flex flex-col items-center gap-1">
+              <button
+                type="button"
+                className={LIEN}
+                onClick={() => {
+                  setForgotEmail(email);
+                  setForgotSent(false);
+                  changerMode('forgot-password');
+                }}
+              >
+                Mot de passe oublié
+              </button>
+              {/* Une boutique déjà ouverte n'a plus rien à activer. */}
+              {boutiqueActivee !== true && (
+                <button type="button" className={LIEN} onClick={() => changerMode('activation')}>Première ouverture de la boutique</button>
               )}
             </div>
-
-            {error && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold">
-                {error}
-              </div>
-            )}
-
-            <Button
-              type="submit"
-              size="lg"
-              className="w-full mt-2"
-              disabled={loading || isReservedBoutiqueSlug(boutiqueSlug)}
-              icon={<Store className="w-4 h-4" />}
-            >
-              {loading ? 'Création en cours...' : 'Créer ma boutique'}
-            </Button>
           </form>
         )}
 
-        {/* STEP 1: LOGIN */}
-        {mode === 'login' && (
-          <form onSubmit={submitLogin} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Nom d’utilisateur / Nom
-              </label>
-              <div className="relative">
-                <User className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
-                <input
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="ex: admin, moussa"
-                  className="w-full glass-input pl-10 pr-4 py-3 rounded-xl text-sm text-slate-900 dark:text-white"
-                />
-              </div>
+        {mode === 'forgot-password' &&
+          (forgotSent ? (
+            <div role="status" className="rounded-lg bg-success-soft px-4 py-3 text-base text-success">
+              {infoMessage || 'Si cette adresse est celle du compte principal, un lien vient de lui être envoyé.'}
             </div>
+          ) : (
+            <form onSubmit={handleSendResetEmail} className="space-y-5">
+              <ChampEmail value={forgotEmail} onChange={setForgotEmail} aide="Le propriétaire de la boutique reçoit un lien pour choisir un nouveau mot de passe." />
+              <Erreur>{error}</Erreur>
+              <Button type="submit" size="lg" className="w-full" loading={loading}>{loading ? 'Envoi…' : 'Recevoir le lien'}</Button>
+            </form>
+          ))}
 
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Adresse Email / Mail
-              </label>
-              <div className="relative">
-                <Mail className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
-                <input
-                  required
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@domaine.com"
-                  className="w-full glass-input pl-10 pr-4 py-3 rounded-xl text-sm text-slate-900 dark:text-white"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Mot de passe
-              </label>
-              <PasswordField value={password} onChange={setPassword} placeholder="Mot de passe" />
-              <div className="text-right">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError('');
-                    setInfoMessage('');
-                    setForgotEmail(email);
-                    setForgotSent(false);
-                    setMode('forgot-password');
-                  }}
-                  className="text-[11px] font-semibold text-blue-500 hover:text-blue-600 transition-colors"
-                >
-                  Mot de passe oublié ?
-                </button>
-              </div>
-            </div>
-
-            {infoMessage && (
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
-                {infoMessage}
-              </div>
-            )}
-
-            {error && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold">
-                {error}
-              </div>
-            )}
-
-            <Button
-              type="submit"
-              size="lg"
-              className="w-full mt-2"
-              disabled={loading}
-              icon={<LogIn className="w-4 h-4" />}
-            >
-              {loading ? 'Connexion en cours...' : 'Se connecter'}
-            </Button>
-          </form>
-        )}
-
-        {/* MOT DE PASSE OUBLIÉ */}
-        {mode === 'forgot-password' && (
-          <div className="space-y-5">
-            {forgotSent ? (
-              <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-center space-y-2">
-                <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
-                <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                  {infoMessage || 'Email de réinitialisation envoyé.'}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Ouvre le lien reçu par email pour choisir un nouveau mot de passe.
-                </p>
-              </div>
-            ) : (
-              <form onSubmit={handleSendResetEmail} className="space-y-4">
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Saisis l'adresse email de ton compte : tu recevras un lien pour choisir un nouveau mot de passe.
-                </p>
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                    Adresse Email
-                  </label>
-                  <div className="relative">
-                    <Mail className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
-                    <input
-                      required
-                      autoFocus
-                      type="email"
-                      value={forgotEmail}
-                      onChange={(e) => setForgotEmail(e.target.value)}
-                      placeholder="email@domaine.com"
-                      className="w-full glass-input pl-10 pr-4 py-3 rounded-xl text-sm text-slate-900 dark:text-white"
-                    />
-                  </div>
-                </div>
-
-                {error && (
-                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold">
-                    {error}
-                  </div>
-                )}
-
-                <Button
-                  type="submit"
-                  size="lg"
-                  className="w-full mt-2"
-                  disabled={loading}
-                  icon={<Send className="w-4 h-4" />}
-                >
-                  {loading ? 'Envoi en cours...' : 'Envoyer le lien de réinitialisation'}
-                </Button>
-              </form>
-            )}
-          </div>
-        )}
-
-        {/* NOUVEAU MOT DE PASSE (après clic sur le lien reçu par email) */}
         {mode === 'reset-password' && (
-          <form onSubmit={handleSubmitNewPassword} className="space-y-4">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Choisis un nouveau mot de passe pour ton compte.
-            </p>
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Nouveau mot de passe
-              </label>
-              <PasswordField value={newPassword} onChange={setNewPassword} placeholder="Au moins 6 caractères" autoFocus />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Confirmer le mot de passe
-              </label>
-              <PasswordField value={newPasswordConfirm} onChange={setNewPasswordConfirm} placeholder="Ressaisir le mot de passe" />
-            </div>
-
-            {error && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold">
-                {error}
-              </div>
-            )}
-
-            <Button
-              type="submit"
-              size="lg"
-              className="w-full mt-2"
-              disabled={loading}
-              icon={<CheckCircle2 className="w-4 h-4" />}
-            >
-              {loading ? 'Mise à jour...' : 'Valider le nouveau mot de passe'}
-            </Button>
+          <form onSubmit={handleSubmitNewPassword} className="space-y-5">
+            <ChampMotDePasse label="Nouveau mot de passe" value={newPassword} onChange={setNewPassword} aide="Au moins 6 caractères." nouveau />
+            <ChampMotDePasse label="Répète le mot de passe" value={newPasswordConfirm} onChange={setNewPasswordConfirm} nouveau />
+            <Erreur>{error}</Erreur>
+            <Button type="submit" size="lg" className="w-full" loading={loading}>{loading ? 'Enregistrement…' : 'Enregistrer'}</Button>
           </form>
         )}
 
-        {/* STEP 2: ACTIVATION FORM */}
         {mode === 'activation' && activationStep === 'form' && (
-          <form onSubmit={handleInitiateActivation} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Nom complet de l'Admin
-              </label>
-              <div className="relative">
-                <ShieldCheck className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
-                <input
-                  required
-                  value={nom}
-                  onChange={(e) => setNom(e.target.value)}
-                  placeholder="ex: Jean Dupont"
-                  className="w-full glass-input pl-10 pr-4 py-3 rounded-xl text-sm text-slate-900 dark:text-white"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Nom d’utilisateur
-              </label>
-              <div className="relative">
-                <User className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
-                <input
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="ex: admin"
-                  className="w-full glass-input pl-10 pr-4 py-3 rounded-xl text-sm text-slate-900 dark:text-white"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Adresse Email (pour recevoir le code OTP)
-              </label>
-              <div className="relative">
-                <Mail className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
-                <input
-                  required
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@domaine.com"
-                  className="w-full glass-input pl-10 pr-4 py-3 rounded-xl text-sm text-slate-900 dark:text-white"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Mot de passe
-              </label>
-              <PasswordField value={password} onChange={setPassword} placeholder="Au moins 6 caractères" />
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Clé de Licence Logicielle
-                </label>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      const trialKey = await requestTrialLicenseKey();
-                      setCle(trialKey);
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : "Impossible de générer une clé d'essai pour le moment.");
-                    }
-                  }}
-                  className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 flex items-center gap-1 transition"
-                  title="Générer et appliquer la clé d'essai 7 jours"
-                >
-                  <Sparkles className="w-3 h-3 text-amber-500" />
-                  Essai gratuit (7 jours)
-                </button>
-              </div>
-              <div className="relative">
-                <KeyRound className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
-                <input
-                  required
-                  value={cle}
-                  onChange={(e) => setCle(e.target.value)}
-                  placeholder="ex: IVTE-0365-XXXXXXXX-XXXXXXXX"
-                  className="w-full glass-input pl-10 pr-28 py-3 rounded-xl text-sm text-slate-900 dark:text-white font-mono uppercase"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      const trialKey = await requestTrialLicenseKey();
-                      setCle(trialKey);
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : "Impossible de générer une clé d'essai pour le moment.");
-                    }
-                  }}
-                  className="absolute right-1.5 top-1.5 bottom-1.5 px-3 bg-blue-600/10 hover:bg-blue-600/20 text-blue-600 dark:text-blue-400 rounded-lg text-xs font-bold flex items-center gap-1.5 transition active:scale-95 shadow-sm"
-                  title="Remplir avec une clé d'essai 7 jours"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Essai 7j</span>
-                </button>
-              </div>
-            </div>
-
-            {error && (
-              <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold space-y-2.5">
-                <div>{error}</div>
-                {(error.toLowerCase().includes('rate limit') || error.toLowerCase().includes('limit')) && (
-                  <p className="text-[11px] font-normal text-rose-500/90">
-                    Limite d'envoi d'emails Supabase atteinte — réessaie dans une heure, ou configure un SMTP personnalisé (voir la doc du projet).
-                  </p>
+          <form onSubmit={handleInitiateActivation} className="space-y-5">
+            <Champ label="Ton nom">
+              {(id) => <input id={id} required autoComplete="name" value={nom} onChange={(e) => setNom(e.target.value)} className={CHAMP} />}
+            </Champ>
+            <ChampEmail value={email} onChange={setEmail} aide="Un code de vérification y sera envoyé." />
+            <ChampMotDePasse label="Mot de passe" value={password} onChange={setPassword} aide="Au moins 6 caractères." nouveau />
+            {avecCle ? (
+              <Champ label="Clé de licence">
+                {(id) => (
+                  <input
+                    id={id}
+                    required
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={cle}
+                    onChange={(e) => setCle(e.target.value)}
+                    placeholder="IVTE-0365-XXXXXXXX-XXXXXXXX"
+                    className={`${CHAMP} uppercase placeholder:normal-case`}
+                  />
                 )}
-              </div>
+              </Champ>
+            ) : (
+              <p className="text-sm text-ink-muted">Tu commences par 7 jours d'essai gratuit.</p>
             )}
-
-            <Button
-              type="submit"
-              size="lg"
-              className="w-full mt-2"
-              disabled={loading}
-              icon={<UserPlus className="w-4 h-4" />}
-            >
-              {loading ? 'Vérification et envoi du code...' : 'Recevoir mon code par email'}
-            </Button>
+            <Erreur>{error}</Erreur>
+            <Button type="submit" size="lg" className="w-full" loading={loading}>{loading ? 'Envoi du code…' : 'Continuer'}</Button>
+            <div className="text-center">
+              <button type="button" className={LIEN} onClick={() => setAvecCle((v) => !v)}>
+                {avecCle ? "Commencer par l'essai gratuit" : "J'ai une clé de licence"}
+              </button>
+            </div>
           </form>
         )}
 
-        {/* STEP 3: OTP VERIFICATION STEP */}
         {mode === 'activation' && activationStep === 'otp' && (
           <form onSubmit={handleVerifyOtpAndCreate} className="space-y-5">
-            <div className="p-4 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/40 text-center">
-              <div className="w-10 h-10 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto mb-2">
-                <Mail className="w-5 h-5" />
-              </div>
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Un code de vérification à 6 chiffres a été envoyé à :
-              </p>
-              <p className="text-sm font-bold text-blue-600 dark:text-blue-400 font-mono mt-0.5 truncate">
-                {email}
-              </p>
-            </div>
-
-            {isSimulatedOtp && simulatedCode && (
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-                  <span>Mode Test / Supabase non relié :</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setOtpCode(simulatedCode)}
-                  className="font-mono font-black text-sm px-2 py-0.5 bg-amber-500 text-white rounded hover:bg-amber-600 transition"
-                  title="Cliquer pour insérer"
-                >
-                  {simulatedCode}
-                </button>
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block text-center">
-                Saisissez le Code OTP reçu par email
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                // Pas de longueur fixe : Supabase ne garantit pas toujours 6 chiffres pile
-                // selon la config du template email (voir {{ .Token }}) — mieux vaut accepter
-                // une plage large que de tronquer silencieusement un vrai code plus long.
-                maxLength={12}
-                required
-                autoFocus
-                value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                placeholder="• • • • • •"
-                className="w-full text-center tracking-[0.4em] text-2xl font-black font-mono glass-input py-3.5 rounded-2xl text-slate-900 dark:text-white"
-              />
-            </div>
-
-            {error && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold text-center">
-                {error}
-              </div>
-            )}
-
-            {infoMessage && !error && (
-              <div className="text-[11px] text-center text-emerald-600 dark:text-emerald-400 font-medium">
-                {infoMessage}
-              </div>
-            )}
-
-            <Button
-              type="submit"
-              size="lg"
-              className="w-full"
-              disabled={loading || otpCode.length < 6}
-              icon={<CheckCircle2 className="w-4 h-4" />}
-            >
-              {loading ? 'Validation en cours...' : 'Valider & Activer ma boutique'}
+            <p className="text-base text-ink-muted">
+              Écris le code envoyé à <strong className="break-all font-semibold text-ink">{email}</strong>.
+            </p>
+            <Champ label="Code reçu">
+              {(id) => (
+                <input
+                  id={id}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  // Pas de longueur fixe : Supabase n'envoie pas toujours 6 chiffres pile.
+                  maxLength={12}
+                  required
+                  autoFocus
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                  className="champ-saisie h-14 w-full rounded-lg px-4 text-center !text-2xl font-semibold tracking-[0.3em]"
+                />
+              )}
+            </Champ>
+            <Erreur>{error}</Erreur>
+            {infoMessage && !error && <p role="status" className="text-sm text-ink-muted">{infoMessage}</p>}
+            <Button type="submit" size="lg" className="w-full" loading={loading} disabled={otpCode.length < 6}>
+              {loading ? 'Vérification…' : 'Ouvrir ma boutique'}
             </Button>
-
-            <div className="flex items-center justify-between text-xs pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setError('');
-                  setActivationStep('form');
-                }}
-                className="text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 transition"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Modifier mes infos
-              </button>
-
-              <button
-                type="button"
-                onClick={handleResendOtp}
-                disabled={resendCooldown > 0 || loading}
-                className="text-blue-600 dark:text-blue-400 font-semibold disabled:text-slate-400 flex items-center gap-1 hover:underline transition"
-              >
-                <RotateCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                {resendCooldown > 0 ? `Renvoyer (${resendCooldown}s)` : 'Renvoyer le code'}
+            <div className="flex items-center justify-between gap-4">
+              <button type="button" className={LIEN} onClick={() => { setError(''); setActivationStep('form'); }}>Modifier mes informations</button>
+              <button type="button" className={LIEN} onClick={handleResendOtp} disabled={resendCooldown > 0 || loading}>
+                {resendCooldown > 0 ? `Renvoyer (${resendCooldown} s)` : 'Renvoyer le code'}
               </button>
             </div>
           </form>
         )}
 
-        {/* Footer Navigation — rien à proposer ici sur l'écran de création de boutique : il
-            n'y a encore ni licence à activer ni compte auquel se connecter. Ni sur la connexion
-            d'une boutique déjà activée : l'activation n'y mènerait nulle part. */}
-        {mode !== 'create-boutique' && !(mode === 'login' && boutiqueActivee === true) && (
-        <div className="mt-6 text-center border-t border-slate-200/50 dark:border-white/5 pt-4">
-          {mode === 'login' ? (
-            <button
-              type="button"
-              onClick={() => {
-                setError('');
-                setActivationStep('form');
-                setMode('activation');
-              }}
-              className="text-xs font-semibold text-slate-400 hover:text-blue-500 transition-colors flex items-center justify-center gap-1.5 mx-auto"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              Activer une nouvelle licence
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setError('');
-                setActivationStep('form');
-                setMode('login');
-              }}
-              className="text-xs font-semibold text-slate-400 hover:text-blue-500 transition-colors flex items-center justify-center gap-1.5 mx-auto"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              Retour à la connexion
-            </button>
-          )}
-        </div>
+        {mode !== 'create-boutique' && mode !== 'login' && (
+          <div className="mt-2 text-center">
+            <button type="button" className={LIEN} onClick={() => changerMode('login')}>Retour à la connexion</button>
+          </div>
         )}
-
-        {/* Pied de page public — contact, CGU, guide. Visible sur tous les écrans de cette
-            page (accueil de la plateforme, connexion, activation...), pas seulement à la
-            création de boutique. */}
-        <div className="mt-4 pt-3 border-t border-slate-200/50 dark:border-white/5 flex items-center justify-center gap-4 text-[11px] font-semibold text-slate-400">
-          {whatsappUrl && (
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1 hover:text-emerald-500 transition-colors"
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              Contact
-            </a>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowHelp(true)}
-            className="flex items-center gap-1 hover:text-blue-500 transition-colors"
-          >
-            <HelpCircle className="w-3.5 h-3.5" />
-            Guide d'utilisation
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowTerms(true)}
-            className="flex items-center gap-1 hover:text-blue-500 transition-colors"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            Conditions d'utilisation
-          </button>
-        </div>
       </div>
 
+      <footer className="mt-auto flex flex-wrap items-center justify-center gap-x-5 pt-8 sm:mt-0 sm:pt-6">
+        {modeInstallation && !isPlatformLandingHost() && (
+          <button type="button" className={PIED} onClick={() => setInstallation(true)}>Installer l'application</button>
+        )}
+        {whatsappUrl && <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className={`${PIED} inline-flex items-center`}>Contact</a>}
+        <button type="button" className={PIED} onClick={() => setShowHelp(true)}>Aide</button>
+        <button type="button" className={PIED} onClick={() => setShowTerms(true)}>Conditions d'utilisation</button>
+      </footer>
+
+      <MarcheInstallation isOpen={installation} onClose={() => setInstallation(false)} />
       <TermsModal isOpen={showTerms} onClose={() => setShowTerms(false)} />
       <HelpGuideModal isOpen={showHelp} onClose={() => setShowHelp(false)} />
     </div>

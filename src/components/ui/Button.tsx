@@ -1,57 +1,49 @@
 import React from 'react';
-import { motion, HTMLMotionProps } from 'framer-motion';
 
-interface ButtonProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
+interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   children?: React.ReactNode;
-  variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'glass' | 'success';
+  variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
   size?: 'sm' | 'md' | 'lg';
   className?: string;
   icon?: React.ReactNode;
+  /** Action en cours : bouton désactivé, libellé conservé. */
+  loading?: boolean;
 }
 
-export const Button: React.FC<ButtonProps> = ({
-  children,
-  variant = 'primary',
-  size = 'md',
-  className = '',
-  icon,
-  disabled,
-  ...props
-}) => {
-  const baseStyles =
-    'inline-flex items-center justify-center font-medium rounded-xl transition-all duration-200 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed select-none';
-
-  const sizeStyles = {
-    sm: 'px-3 py-1.5 text-xs gap-1.5',
-    md: 'px-4 py-2 text-sm gap-2',
-    lg: 'px-6 py-3 text-base gap-2.5 rounded-2xl',
-  };
-
-  const variantStyles = {
-    primary:
-      'bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white shadow-md shadow-blue-500/20 dark:bg-blue-500 dark:hover:bg-blue-400',
-    secondary:
-      'bg-slate-200 hover:bg-slate-300 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100',
-    danger:
-      'bg-rose-500 hover:bg-rose-600 active:bg-rose-700 text-white shadow-md shadow-rose-500/20',
-    success:
-      'bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white shadow-md shadow-emerald-500/20',
-    ghost:
-      'bg-transparent hover:bg-slate-200/60 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-200',
-    glass:
-      'glass-card hover:bg-white/90 dark:hover:bg-slate-800/90 text-slate-900 dark:text-white shadow-sm border border-slate-200/50 dark:border-white/10',
-  };
-
-  return (
-    <motion.button
-      whileTap={disabled ? undefined : { scale: 0.95 }}
-      whileHover={disabled ? undefined : { scale: 1.02 }}
-      className={`${baseStyles} ${sizeStyles[size]} ${variantStyles[variant]} ${className}`}
-      disabled={disabled}
-      {...props}
-    >
-      {icon && <span className="shrink-0">{icon}</span>}
-      {children && <span>{children}</span>}
-    </motion.button>
-  );
+const VARIANTES = {
+  primary: 'bg-accent text-white hover:bg-accent-hover active:bg-accent-hover',
+  secondary: 'bg-surface text-ink border border-line-strong hover:bg-surface-muted active:bg-surface-muted',
+  danger: 'bg-rose-600 text-white hover:bg-rose-700 active:bg-rose-700',
+  ghost: 'text-accent-ink hover:bg-accent-soft active:bg-accent-soft',
 };
+
+// Bouton unique de l'application. Cible tactile de 44 px sur téléphone (52 px pour l'action
+// principale d'un écran), hauteur compacte à partir de md. Sans texte : carré, avec un
+// `aria-label` obligatoire côté appelant.
+export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
+  ({ children, variant = 'primary', size = 'md', className = '', icon, disabled, loading, ...props }, ref) => {
+    const iconOnly = !children;
+    const taille = iconOnly
+      ? { sm: 'min-w-11 min-h-11 md:min-w-9 md:min-h-9', md: 'min-w-11 min-h-11 md:min-w-10 md:min-h-10', lg: 'min-w-12 min-h-12' }[size]
+      : {
+          sm: 'min-h-11 md:min-h-9 px-3.5 text-sm gap-1.5',
+          md: 'min-h-11 md:min-h-10 px-4 text-sm gap-2',
+          lg: 'min-h-[52px] md:min-h-12 px-5 text-base gap-2',
+        }[size];
+
+    return (
+      <button
+        ref={ref}
+        className={`inline-flex items-center justify-center shrink-0 font-semibold rounded-lg select-none transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100 ${taille} ${VARIANTES[variant]} ${className}`}
+        disabled={disabled || loading}
+        aria-busy={loading || undefined}
+        {...props}
+      >
+        {icon && <span className="shrink-0 inline-flex">{icon}</span>}
+        {children && <span className="inline-flex items-center gap-1.5">{children}</span>}
+      </button>
+    );
+  }
+);
+
+Button.displayName = 'Button';

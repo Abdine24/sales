@@ -27,7 +27,12 @@ notificationsRouter.get('/', async (req, res) => {
 notificationsRouter.put('/:id/lu', async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identifiant invalide.' });
-  const { rows } = await req.tenantPool.query('update notifications set read=true where id=$1 returning *', [id]);
+  // Seulement ses propres notifications (même filtre que la liste).
+  const caller = await resolveCaller(req);
+  const { rows } = await req.tenantPool.query(
+    'update notifications set read=true where id=$1 and (target_personnel_id=$2 or target_role=$3) returning *',
+    [id, caller?.id ?? null, caller?.role ?? null]
+  );
   if (rows.length === 0) return res.status(404).json({ error: 'Introuvable.' });
   res.json(rows[0]);
 });

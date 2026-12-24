@@ -79,7 +79,27 @@ async function getAccessToken(): Promise<string> {
   return token;
 }
 
+// Version de l'API attendue par ce site (server/src/index.js, /health). Le site et le serveur ne
+// sont pas mis en ligne au même moment. Une API plus ancienne remplace une fiche entière là où le
+// site n'envoie que le champ modifié : elle effacerait le reste. Rien n'est donc écrit tant qu'elle
+// n'est pas à jour.
+const VERSION_API = 2;
+let serveurAJour = false;
+
+async function exigerServeurAJour() {
+  if (serveurAJour) return;
+  let version: number | undefined;
+  try {
+    version = (await (await fetch(`${API_URL}/health`, { cache: 'no-store' })).json()).version;
+  } catch {
+    throw new ApiError("Impossible de joindre le serveur. Vérifie ta connexion internet.");
+  }
+  if (!version || version < VERSION_API) throw new ApiError('iVente Pro est en cours de mise à jour. Réessaie dans quelques minutes.', 503);
+  serveurAJour = true;
+}
+
 async function apiRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (method !== 'GET') await exigerServeurAJour();
   const token = await getAccessToken();
   let response: Response;
   try {

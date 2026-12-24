@@ -1,298 +1,263 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ShieldCheck, UserPlus, Users, Edit2, Copy, KeyRound, CheckCircle2 } from 'lucide-react';
-import type { Personnel as PersonnelRecord, PersonnelRole, Zone } from '../db/db';
+import { UserPlus } from 'lucide-react';
+import type { Personnel as Membre, PersonnelRole, Zone } from '../db/db';
 import { apiGet, apiPost, apiPut, ApiError } from '../services/api';
 import { roleLabel } from '../services/localAuth';
-import { GlassCard } from '../components/ui/GlassCard';
-import { Button } from '../components/ui/Button';
+import { Avatar } from '../components/layout/Compte';
 import { Badge } from '../components/ui/Badge';
+import { Button } from '../components/ui/Button';
+import { CHAMP, Champ } from '../components/ui/Champ';
+import { useDialog } from '../components/ui/DialogProvider';
+import { Ligne, Liste } from '../components/ui/Liste';
 import { Modal } from '../components/ui/Modal';
+import { PageHeader } from '../components/ui/PageHeader';
+import { PageSkeleton } from '../components/ui/Skeleton';
 
-interface PersonnelProps {
-  currentUser: PersonnelRecord;
-}
+const ROLES: { id: PersonnelRole; aide: string }[] = [
+  { id: 'caissier', aide: 'Caisse, ventes et clients.' },
+  { id: 'gerant', aide: 'Comme le caissier, plus le stock et le tableau de bord de son magasin.' },
+  { id: 'admin', aide: 'Accès à tout, y compris le personnel et les paramètres.' },
+];
 
-// C'est l'admin qui gère les identifiants de son équipe : il fixe le mot de passe à la
-// création, et peut le changer à tout moment (ex: employé qui l'a oublié) — voir
-// server/src/routes/personnel.js (POST / et PUT /:id/mot-de-passe), qui utilisent la clé
-// service_role de Supabase côté serveur pour ça. Rien de tout ça ne transite par le
-// navigateur de l'employé.
-export const Personnel: React.FC<PersonnelProps> = ({ currentUser }) => {
-  const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
+type Edition = { id: number | null; nom: string; email: string; motDePasse: string; role: PersonnelRole; zone: number | null };
+
+// C'est l'administrateur qui gère les comptes de son équipe : il choisit le mot de passe et peut le
+// changer quand il veut (voir server/src/routes/personnel.js).
+export const Personnel: React.FC<{ currentUser: Membre }> = ({ currentUser }) => {
+  const { alert, confirm, toast } = useDialog();
+  const [equipe, setEquipe] = useState<Membre[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingPerson, setEditingPerson] = useState<PersonnelRecord | null>(null);
-  const [nom, setNom] = useState('');
-  const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [role, setRole] = useState<PersonnelRole>('gerant');
-  const [zoneId, setZoneId] = useState<number | ''>('');
-  const [error, setError] = useState('');
-  const [infoMessage, setInfoMessage] = useState('');
-
-  // Modale "changer le mot de passe"
-  const [passwordTarget, setPasswordTarget] = useState<PersonnelRecord | null>(null);
-  const [newPassword, setNewPassword] = useState('');
-  const [passwordError, setPasswordError] = useState('');
-  const [passwordSubmitting, setPasswordSubmitting] = useState(false);
+  const [edition, setEdition] = useState<Edition | null>(null);
+  const [motDePasse, setMotDePasse] = useState<{ membre: Membre; valeur: string } | null>(null);
+  const [erreur, setErreur] = useState('');
+  const [envoi, setEnvoi] = useState(false);
 
   const reload = useCallback(async () => {
     try {
-      const [p, z] = await Promise.all([
-        apiGet<PersonnelRecord[]>('/personnel'),
-        apiGet<Zone[]>('/zones'),
-      ]);
-      setPersonnel([...p].sort((a, b) => a.nom.localeCompare(b.nom)));
+      const [p, z] = await Promise.all([apiGet<Membre[]>('/personnel'), apiGet<Zone[]>('/zones')]);
+      setEquipe([...p].sort((a, b) => Number(b.actif) - Number(a.actif) || a.nom.localeCompare(b.nom, 'fr')));
       setZones(z);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Impossible de charger le personnel.');
+      await alert(err instanceof ApiError ? err.message : "Impossible de charger l'équipe.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [alert]);
 
   useEffect(() => {
     reload();
   }, [reload]);
 
-  const openCreate = () => {
-    setEditingPerson(null);
-    setNom('');
-    setUsername('');
-    setEmail('');
-    setPassword('');
-    setRole('gerant');
-    setZoneId(zones.length === 1 ? zones[0].id || '' : '');
-    setError('');
-    setInfoMessage('');
-    setIsModalOpen(true);
+  const ouvrir = (membre?: Membre) => {
+    setErreur('');
+    setEdition({
+      id: membre?.id ?? null,
+      nom: membre?.nom ?? '',
+      email: membre?.email ?? '',
+      motDePasse: '',
+      role: membre?.role ?? 'caissier',
+      zone: membre?.zone_id ?? (zones.length === 1 ? zones[0].id! : null),
+    });
   };
+  const membre = equipe.find((m) => m.id === edition?.id) ?? null;
+  // Seul le propriétaire peut modifier son propre compte (le serveur le vérifie aussi).
+  const verrouille = Boolean(membre?.principal && membre.id !== currentUser.id);
 
-  const openEdit = (person: PersonnelRecord) => {
-    setEditingPerson(person);
-    setNom(person.nom);
-    setUsername(person.username);
-    setEmail(person.email || '');
-    setPassword('');
-    setRole(person.role);
-    setZoneId(person.zone_id || '');
-    setError('');
-    setInfoMessage('');
-    setIsModalOpen(true);
-  };
-
-  const savePerson = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setError('');
-    const normalizedUsername = username.trim().toLowerCase();
-    const normalizedEmail = email.trim().toLowerCase();
-
-    if (!normalizedEmail) {
-      setError('L’adresse email est obligatoire pour sécuriser le compte.');
-      return;
-    }
-    const duplicateUsername = personnel.find((person) => person.username === normalizedUsername && person.id !== editingPerson?.id);
-    if (duplicateUsername) {
-      setError('Ce nom d’utilisateur existe déjà.');
-      return;
-    }
-    const duplicateEmail = personnel.find((person) => (person.email || '').trim().toLowerCase() === normalizedEmail && person.id !== editingPerson?.id);
-    if (duplicateEmail) {
-      setError('Cette adresse email est déjà utilisée par un autre membre.');
-      return;
-    }
-    if (editingPerson?.principal && role !== 'admin') {
-      setError('Le compte principal doit rester administrateur.');
-      return;
-    }
-    if (role === 'gerant' && !zoneId) {
-      setError('Un gérant doit être affecté à une zone.');
-      return;
-    }
-    if (!editingPerson && (!password || password.length < 6)) {
-      setError('Le mot de passe doit contenir au moins 6 caractères.');
-      return;
-    }
-
+  const envoyer = async (action: () => Promise<unknown>, fini: () => void) => {
+    setErreur('');
+    setEnvoi(true);
     try {
-      if (editingPerson?.id) {
-        await apiPut(`/personnel/${editingPerson.id}`, {
-          nom: nom.trim(),
-          username: normalizedUsername,
-          email: normalizedEmail,
-          role: editingPerson.principal ? 'admin' : role,
-          zone_id: editingPerson.principal ? null : (zoneId ? Number(zoneId) : null),
-        });
-      } else {
-        await apiPost('/personnel', {
-          nom: nom.trim(),
-          username: normalizedUsername,
-          email: normalizedEmail,
-          password,
-          role,
-          zone_id: zoneId ? Number(zoneId) : null,
-        });
-        setInfoMessage(`Compte créé pour ${nom.trim()} — transmets-lui son identifiant et son mot de passe.`);
-      }
-      setIsModalOpen(false);
+      await action();
+      fini();
       await reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Échec de l'enregistrement.");
-    }
-  };
-
-  const toggleActive = async (person: PersonnelRecord) => {
-    if (person.principal || !person.id) return;
-    try {
-      await apiPut(`/personnel/${person.id}`, { actif: !person.actif });
-      await reload();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Échec de la mise à jour.');
-    }
-  };
-
-  const openPasswordModal = (person: PersonnelRecord) => {
-    setPasswordTarget(person);
-    setNewPassword('');
-    setPasswordError('');
-  };
-
-  const submitNewPassword = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!passwordTarget?.id) return;
-    if (newPassword.length < 6) {
-      setPasswordError('Le mot de passe doit contenir au moins 6 caractères.');
-      return;
-    }
-    setPasswordSubmitting(true);
-    setPasswordError('');
-    try {
-      await apiPut(`/personnel/${passwordTarget.id}/mot-de-passe`, { password: newPassword });
-      setInfoMessage(`Mot de passe de ${passwordTarget.nom} mis à jour.`);
-      setPasswordTarget(null);
-    } catch (err) {
-      setPasswordError(err instanceof ApiError ? err.message : 'Échec de la mise à jour du mot de passe.');
+      setErreur(err instanceof ApiError ? err.message : "L'enregistrement a échoué. Réessaie.");
     } finally {
-      setPasswordSubmitting(false);
+      setEnvoi(false);
     }
   };
 
-  if (currentUser.role !== 'admin') {
-    return (
-      <GlassCard className="p-8 text-center">
-        <ShieldCheck className="w-10 h-10 text-rose-500 mx-auto mb-3" />
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Accès limité</h2>
-        <p className="text-sm text-slate-500 mt-2">Seul un administrateur peut gérer le personnel.</p>
-      </GlassCard>
+  const enregistrer = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!edition) return;
+    if (edition.role === 'gerant' && zones.length > 0 && !edition.zone) return setErreur('Choisis le magasin du gérant.');
+    if (!edition.id && edition.motDePasse.length < 6) return setErreur('Le mot de passe doit contenir au moins 6 caractères.');
+    const donnees = { nom: edition.nom.trim(), role: membre?.principal ? 'admin' : edition.role, zone_id: membre?.principal ? null : edition.zone };
+    envoyer(
+      () =>
+        edition.id
+          ? apiPut(`/personnel/${edition.id}`, donnees)
+          : apiPost('/personnel', { ...donnees, email: edition.email.trim().toLowerCase(), password: edition.motDePasse }),
+      () => {
+        toast(edition.id ? 'Modifications enregistrées.' : `Compte créé. Donne à ${donnees.nom} son adresse e-mail et son mot de passe.`);
+        setEdition(null);
+      }
     );
-  }
+  };
 
-  if (loading) {
-    return <div className="p-8 text-center text-sm text-slate-400">Chargement…</div>;
-  }
+  const changerMotDePasse = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!motDePasse) return;
+    if (motDePasse.valeur.length < 6) return setErreur('Le mot de passe doit contenir au moins 6 caractères.');
+    envoyer(
+      () => apiPut(`/personnel/${motDePasse.membre.id}/mot-de-passe`, { password: motDePasse.valeur }),
+      () => {
+        toast(`Mot de passe de ${motDePasse.membre.nom} changé.`);
+        setMotDePasse(null);
+      }
+    );
+  };
+
+  const basculerActif = async () => {
+    if (!membre) return;
+    if (
+      membre.actif &&
+      !(await confirm({
+        title: `Bloquer ${membre.nom} ?`,
+        message: 'Cette personne ne pourra plus se connecter. Ses ventes restent enregistrées.',
+        danger: true,
+        confirmLabel: 'Bloquer',
+      }))
+    )
+      return;
+    envoyer(() => apiPut(`/personnel/${membre.id}`, { actif: !membre.actif }), () => setEdition(null));
+  };
+
+  if (loading) return <PageSkeleton variant="list" />;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">Gestion du personnel</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Ajoutez des comptes et limitez leurs actions selon leur rôle.</p>
-        </div>
-        <Button variant="primary" icon={<UserPlus className="w-4 h-4" />} onClick={openCreate}>Ajouter une personne</Button>
-      </div>
+    <>
+      <PageHeader titre="Personnel" action={{ label: 'Ajouter une personne', icon: UserPlus, onClick: () => ouvrir() }} />
+      <Liste>
+        {equipe.map((m) => (
+          <Ligne
+            key={m.id}
+            avant={<Avatar nom={m.nom} className="h-10 w-10 text-sm" />}
+            titre={m.nom}
+            detail={
+              <>
+                {m.principal ? 'Propriétaire' : roleLabel(m.role)}
+                {m.zone_id && zones.length > 1 ? ` · ${zones.find((z) => z.id === m.zone_id)?.nom ?? ''}` : ''}
+              </>
+            }
+            valeur={!m.actif && <Badge variant="red">Bloqué</Badge>}
+            onClick={() => ouvrir(m)}
+          />
+        ))}
+      </Liste>
 
-      {infoMessage && (
-        <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-sm flex items-start gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{infoMessage}</span>
-        </div>
-      )}
-
-      <GlassCard className="p-0 overflow-hidden">
-        <div className="divide-y divide-slate-200/40 dark:divide-white/5">
-          {personnel.map((person) => (
-            <div key={person.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center"><Users className="w-5 h-5" /></div>
-                <div>
-                  <div className="font-bold text-slate-900 dark:text-white">{person.nom}</div>
-                  <div className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
-                    <span className="font-semibold text-slate-700 dark:text-slate-300">@{person.username}</span>
-                    <span className="text-slate-400">•</span>
-                    <span>{person.email || 'Email non défini'}</span>
-                  </div>
-                  <div className="text-[11px] text-blue-600 dark:text-blue-400 flex items-center gap-1 mt-0.5"><Copy className="w-3 h-3" /> ID: {person.identifiant}</div>
-                </div>
+      <Modal isOpen={edition !== null} onClose={() => setEdition(null)} title={edition?.id ? membre?.nom ?? '' : 'Ajouter une personne'} maxWidth="sm">
+        {edition && (
+          <form onSubmit={enregistrer} className="space-y-5">
+            {verrouille && <p className="text-base text-ink-muted">Seul le propriétaire peut modifier son compte.</p>}
+            <Champ label="Nom">
+              {(id) => (
+                <input id={id} required disabled={verrouille} autoComplete="off" value={edition.nom} onChange={(e) => setEdition({ ...edition, nom: e.target.value })} className={CHAMP} />
+              )}
+            </Champ>
+            <Champ label="Adresse e-mail" aide={edition.id ? "C'est l'adresse de connexion, elle ne change pas." : 'Elle servira à se connecter.'}>
+              {(id) => (
+                <input
+                  id={id}
+                  required
+                  type="email"
+                  disabled={edition.id !== null}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  value={edition.email}
+                  onChange={(e) => setEdition({ ...edition, email: e.target.value })}
+                  className={CHAMP}
+                />
+              )}
+            </Champ>
+            {!edition.id && (
+              <Champ label="Mot de passe" aide="Au moins 6 caractères. Tu pourras le changer.">
+                {(id) => (
+                  <input
+                    id={id}
+                    required
+                    type="text"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    value={edition.motDePasse}
+                    onChange={(e) => setEdition({ ...edition, motDePasse: e.target.value })}
+                    className={CHAMP}
+                  />
+                )}
+              </Champ>
+            )}
+            {!membre?.principal && (
+              <>
+                <Champ label="Rôle" aide={ROLES.find((r) => r.id === edition.role)?.aide}>
+                  {(id) => (
+                    <select id={id} value={edition.role} onChange={(e) => setEdition({ ...edition, role: e.target.value as PersonnelRole })} className={CHAMP}>
+                      {ROLES.map((r) => <option key={r.id} value={r.id}>{roleLabel(r.id)}</option>)}
+                    </select>
+                  )}
+                </Champ>
+                {zones.length > 1 && (
+                  <Champ label="Magasin" facultatif={edition.role !== 'gerant'}>
+                    {(id) => (
+                      <select id={id} value={edition.zone ?? ''} onChange={(e) => setEdition({ ...edition, zone: e.target.value ? Number(e.target.value) : null })} className={CHAMP}>
+                        <option value="">{edition.role === 'gerant' ? 'Choisir' : 'Tous les magasins'}</option>
+                        {zones.map((z) => <option key={z.id} value={z.id}>{z.nom}</option>)}
+                      </select>
+                    )}
+                  </Champ>
+                )}
+              </>
+            )}
+            {erreur && <p role="alert" className="text-sm text-danger">{erreur}</p>}
+            {!verrouille && <Button type="submit" size="lg" className="w-full" loading={envoi}>{edition.id ? 'Enregistrer' : 'Créer le compte'}</Button>}
+            {membre && !verrouille && (
+              <div className="flex gap-3 [&>button]:flex-1">
+                <Button
+                  variant="secondary"
+                  type="button"
+                  onClick={() => {
+                    setErreur('');
+                    setEdition(null);
+                    setMotDePasse({ membre, valeur: '' });
+                  }}
+                >
+                  Changer le mot de passe
+                </Button>
+                {!membre.principal && membre.id !== currentUser.id && (
+                  <Button variant="secondary" type="button" className={membre.actif ? '!text-danger' : ''} onClick={basculerActif}>
+                    {membre.actif ? 'Bloquer' : 'Débloquer'}
+                  </Button>
+                )}
               </div>
-              <div className="flex items-center gap-3">
-                <Badge variant={person.role === 'admin' ? 'blue' : 'gray'}><ShieldCheck className="w-3 h-3" />{person.principal ? 'Admin principal' : roleLabel(person.role)}</Badge>
-                <Badge variant={person.actif ? 'green' : 'red'}>{person.actif ? 'Actif' : 'Désactivé'}</Badge>
-                <Button variant="glass" size="sm" icon={<KeyRound className="w-3.5 h-3.5" />} onClick={() => openPasswordModal(person)}>Mot de passe</Button>
-                <Button variant="glass" size="sm" icon={<Edit2 className="w-3.5 h-3.5" />} onClick={() => openEdit(person)}>Modifier</Button>
-                {!person.principal && <Button variant="ghost" size="sm" onClick={() => toggleActive(person)}>{person.actif ? 'Désactiver' : 'Activer'}</Button>}
-              </div>
-            </div>
-          ))}
-        </div>
-      </GlassCard>
-
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingPerson ? 'Modifier le personnel' : 'Ajouter une personne'}>
-        <form onSubmit={savePerson} className="space-y-4">
-          <input required value={nom} onChange={(event) => setNom(event.target.value)} placeholder="Nom complet" className="w-full glass-input px-4 py-3 rounded-xl" />
-          <input required value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Nom d’utilisateur" className="w-full glass-input px-4 py-3 rounded-xl" />
-          <input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Adresse email" className="w-full glass-input px-4 py-3 rounded-xl" />
-          {!editingPerson && (
-            <div className="relative">
-              <KeyRound className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
-              <input
-                required
-                type="text"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="Mot de passe (au moins 6 caractères)"
-                className="w-full glass-input pl-10 pr-4 py-3 rounded-xl"
-              />
-            </div>
-          )}
-          <select value={role} disabled={editingPerson?.principal} onChange={(event) => setRole(event.target.value as PersonnelRole)} className="w-full glass-input px-4 py-3 rounded-xl text-slate-900 dark:text-white">
-            <option value="caissier">Caissier - caisse et clients uniquement</option>
-            <option value="gerant">Gérant - tableau de bord restreint</option>
-            <option value="admin">Administrateur - accès complet</option>
-          </select>
-          <select required={role === 'gerant'} value={zoneId} disabled={editingPerson?.principal} onChange={(event) => setZoneId(event.target.value ? Number(event.target.value) : '')} className="w-full glass-input px-4 py-3 rounded-xl text-slate-900 dark:text-white">
-            <option value="">-- Zone affectée au gérant --</option>
-            {zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.nom} ({zone.code})</option>)}
-          </select>
-          {error && <p className="text-sm text-rose-500">{error}</p>}
-          <div className="flex justify-end gap-3"><Button variant="ghost" onClick={() => setIsModalOpen(false)}>Annuler</Button><Button type="submit" variant="primary">Enregistrer</Button></div>
-        </form>
+            )}
+          </form>
+        )}
       </Modal>
 
-      <Modal isOpen={!!passwordTarget} onClose={() => setPasswordTarget(null)} title={passwordTarget ? `Nouveau mot de passe — ${passwordTarget.nom}` : ''}>
-        <form onSubmit={submitNewPassword} className="space-y-4">
-          <div className="relative">
-            <KeyRound className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
-            <input
-              required
-              autoFocus
-              type="text"
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-              placeholder="Nouveau mot de passe (au moins 6 caractères)"
-              className="w-full glass-input pl-10 pr-4 py-3 rounded-xl"
-            />
-          </div>
-          {passwordError && <p className="text-sm text-rose-500">{passwordError}</p>}
-          <div className="flex justify-end gap-3">
-            <Button variant="ghost" onClick={() => setPasswordTarget(null)}>Annuler</Button>
-            <Button type="submit" variant="primary" disabled={passwordSubmitting}>
-              {passwordSubmitting ? 'Mise à jour...' : 'Mettre à jour'}
-            </Button>
-          </div>
-        </form>
+      <Modal isOpen={motDePasse !== null} onClose={() => setMotDePasse(null)} title="Changer le mot de passe" maxWidth="sm">
+        {motDePasse && (
+          <form onSubmit={changerMotDePasse} className="space-y-5">
+            <Champ label={`Nouveau mot de passe de ${motDePasse.membre.nom}`} aide="Au moins 6 caractères." erreur={erreur || null}>
+              {(id) => (
+                <input
+                  id={id}
+                  required
+                  data-focus-initial
+                  type="text"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  value={motDePasse.valeur}
+                  onChange={(e) => setMotDePasse({ ...motDePasse, valeur: e.target.value })}
+                  className={CHAMP}
+                />
+              )}
+            </Champ>
+            <Button type="submit" size="lg" className="w-full" loading={envoi}>Enregistrer</Button>
+          </form>
+        )}
       </Modal>
-    </div>
+    </>
   );
 };

@@ -29,7 +29,7 @@ async function loadVenteData(pool, venteId) {
   const vente = venteRows[0];
 
   const { rows: lignes } = await pool.query(
-    `select produit_nom as nom, variante, quantite, prix_unitaire from lignes_vente where vente_id=$1 order by id asc`,
+    `select produit_nom as nom, variante, quantite, unite, prix_unitaire from lignes_vente where vente_id=$1 order by id asc`,
     [venteId]
   );
 
@@ -40,6 +40,15 @@ async function loadVenteData(pool, venteId) {
   }
 
   return { vente, lignes, clientTelephone };
+}
+
+// Réglages de la boutique, avec le logo placé directement dans la facture : l'aller chercher par
+// le réseau ralentit le rendu et peut le bloquer. Un ancien logo hébergé ailleurs garde son adresse.
+async function lireReglages(pool) {
+  const { rows } = await pool.query(`select * from settings where id='principale'`);
+  const settings = rows[0] || null;
+  if (settings?.logo_data) settings.logo_url = `data:${settings.logo_mime || 'image/png'};base64,${settings.logo_data.toString('base64')}`;
+  return settings;
 }
 
 // Alloue/relit le numéro légal de cette facture et incrémente son compteur d'impressions —
@@ -75,8 +84,7 @@ facturesRouter.get('/apercu.pdf', async (req, res) => {
     return res.status(404).json({ error: 'Modèle introuvable.' });
   }
 
-  const { rows: settingsRows } = await req.tenantPool.query(`select * from settings where id='principale'`);
-  const settings = settingsRows[0] || null;
+  const settings = await lireReglages(req.tenantPool);
 
   const vente = {
     id: 'apercu00',
@@ -104,7 +112,7 @@ facturesRouter.get('/apercu.pdf', async (req, res) => {
   });
 
   try {
-    const pdfBuffer = await htmlToPdf(html);
+    const pdfBuffer = await htmlToPdf(html, [settings?.logo_url]);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'inline; filename="Apercu.pdf"');
     res.send(pdfBuffer);
@@ -119,8 +127,7 @@ facturesRouter.get('/:venteId.pdf', async (req, res) => {
   const data = await loadVenteData(req.tenantPool, venteId);
   if (!data) return res.status(404).json({ error: 'Facture introuvable.' });
 
-  const { rows: settingsRows } = await req.tenantPool.query(`select * from settings where id='principale'`);
-  const settings = settingsRows[0] || null;
+  const settings = await lireReglages(req.tenantPool);
 
   const template = await findTemplate(settings?.receipt_template_id);
   if (!template) {
@@ -147,7 +154,7 @@ facturesRouter.get('/:venteId.pdf', async (req, res) => {
   });
 
   try {
-    const pdfBuffer = await htmlToPdf(html);
+    const pdfBuffer = await htmlToPdf(html, [settings?.logo_url]);
     const ref = numero || (data.vente.id || 'recu').substring(0, 8);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="Facture-${ref}.pdf"`);

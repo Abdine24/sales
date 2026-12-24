@@ -1,6 +1,8 @@
-import { AppSettings, Vente, Reglement } from '../db/db';
+import type { AppSettings, Vente } from '../db/db';
 import { formatCfa } from './currency';
-import { generateDebtReceiptA4Pdf, generateReceiptPdf, InvoiceItem } from './pdfInvoice';
+import { formatQuantite, montantLigne, uniteDe } from './unites';
+import { nomMode } from './paiements';
+import { creerRecuReglement, generateReceiptPdf, nomFichierReglement, referenceReglement, type InvoiceItem, type RecuReglementParams } from './pdfInvoice';
 
 /**
  * Nettoie et formate un numéro de téléphone pour WhatsApp
@@ -33,8 +35,8 @@ export function formatProductsList(lignes: InvoiceItem[]): string {
   return lignes
     .map((l) => {
       const varSuffix = l.variante ? ` (${l.variante})` : '';
-      const totalLigne = l.prix_unitaire * l.quantite;
-      return `* ${l.quantite}x ${l.nom}${varSuffix} : ${formatCfa(totalLigne)} (${formatCfa(l.prix_unitaire)}/unité)`;
+      const { symbole } = uniteDe(l.unite);
+      return `* ${formatQuantite(l.quantite, l.unite)} ${symbole ? 'de ' : 'x '}${l.nom}${varSuffix} : ${formatCfa(montantLigne(l.quantite, l.prix_unitaire))} (${formatCfa(l.prix_unitaire)}${symbole ? `/${symbole}` : " l'unité"})`;
     })
     .join('\n');
 }
@@ -46,7 +48,7 @@ function greetingFor(date: string | Date): string {
 }
 
 /**
- * Génère le texte élégant du reçu pour WhatsApp avec support des balises {client}, {produit}, {total}, etc.
+ * Génère le texte du reçu pour WhatsApp avec support des balises {client}, {produit}, {total}, etc.
  */
 export function generateWhatsAppReceiptText({
   vente,
@@ -91,18 +93,20 @@ export function generateWhatsAppReceiptText({
       customized = customized.replace(/\{produits?\}/gi, formattedProducts);
     } else {
       // Sinon, on concatène proprement les produits et totaux
-      customized += `\n\n📦 *DÉTAIL DE VOS ARTICLES :*\n${formattedProducts}\n\n💰 *TOTAL RÉGLÉ : ${totalFormatted}*`;
+      customized += `\n\n*Vos articles*\n${formattedProducts}\n\n*Total : ${totalFormatted}*`;
     }
 
-    // Mention du PDF joint
-    customized += `\n\n📎 _Veuillez trouver ci-joint votre facture officielle A4 (PDF)._`;
+    // Le lien WhatsApp ne peut pas porter de fichier : la facture est envoyée à part.
+    if (settings?.receipt_template_id) customized += `
+
+Votre facture PDF suit ce message.`;
     if (settings?.telephone) {
-      customized += `\n📞 Service client : ${settings.telephone}`;
+      customized += `\nService client : ${settings.telephone}`;
     }
 
     return (
-      `🧾 *FACTURE / REÇU - ${storeName.toUpperCase()}*\n` +
-      `📅 Date : ${dateStr} | Réf : #${ref}\n\n` +
+      `*FACTURE / REÇU - ${storeName.toUpperCase()}*\n` +
+      `Date : ${dateStr} | Réf : #${ref}\n\n` +
       customized
     );
   }
@@ -128,7 +132,7 @@ export function generateWhatsAppReceiptText({
   if (settings?.telephone) {
     footerSection += `Contact : ${settings.telephone}\n`;
   }
-  footerSection += `\nVotre facture complète au format PDF A4 est en pièce jointe.\n`;
+  if (settings?.receipt_template_id) footerSection += `\nVotre facture PDF suit ce message.\n`;
   footerSection += `Merci pour votre fidélité et à très bientôt chez ${storeName} !`;
 
   return (
@@ -177,123 +181,42 @@ export function openWhatsAppReceipt(params: WhatsAppReceiptParams): boolean {
   return true;
 }
 
-export interface WhatsAppDebtReceiptParams {
-  reglement: Reglement;
-  clientTelephone?: string;
-  settings?: AppSettings | null;
-  downloadPdf?: boolean;
+/** Texte du reçu de règlement pour WhatsApp. */
+export function texteRecuReglement({ reglement: r, settings }: RecuReglementParams): string {
+  const boutique = settings?.nom_site || 'Notre boutique';
+  const retour = r.type === 'remboursement_retour';
+  const lignes = [
+    `*${retour ? 'Reçu de remboursement' : 'Reçu de règlement'}, ${boutique}*`,
+    `${new Date(r.date).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}, réf. ${referenceReglement(r)}`,
+    '',
+    `Bonjour ${r.client_nom},`,
+    retour
+      ? `Votre retour d'article a réduit votre dette de *${formatCfa(r.montant)}*.`
+      : `Nous avons bien reçu votre versement de *${formatCfa(r.montant)}* (${nomMode(r.mode_paiement).toLowerCase()}).`,
+  ];
+  if (r.dette_apres != null) lignes.push(r.dette_apres > 0 ? `Reste dû : *${formatCfa(r.dette_apres)}*` : 'Votre compte est soldé.');
+  lignes.push('', `Merci pour votre confiance.${settings?.telephone ? ` Contact : ${settings.telephone}` : ''}`);
+  return lignes.join('\n');
 }
 
 /**
- * Rédige le texte du reçu de règlement pour WhatsApp
+ * Envoie le reçu d'un règlement : partage du téléphone avec le PDF quand il existe, sinon le PDF
+ * est téléchargé et la conversation WhatsApp du client s'ouvre.
  */
-export function generateDebtReceiptText({ reglement, settings }: WhatsAppDebtReceiptParams): string {
-  const storeName = settings?.nom_site || 'iVente Pro';
-  const isRetour = reglement.type === 'remboursement_retour';
-  const ref = reglement.id ? `REG-${reglement.id.toString().padStart(5, '0')}` : `REG-${Date.now().toString().slice(-5)}`;
-  const dateStr = new Date(reglement.date).toLocaleString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+export async function envoyerRecuReglement(params: RecuReglementParams): Promise<void> {
+  const texte = texteRecuReglement(params);
+  const doc = await creerRecuReglement(params);
+  const fichier = new File([doc.output('blob')], nomFichierReglement(params.reglement), { type: 'application/pdf' });
 
-  const modeLabel =
-    reglement.mode_paiement === 'mobile_money'
-      ? 'Mobile money'
-      : reglement.mode_paiement === 'virement'
-      ? 'Virement'
-      : 'Espèces';
-
-  let text = `🧾 *${isRetour ? 'REÇU DE REMBOURSEMENT' : 'ACCUSÉ DE RÈGLEMENT'} - ${storeName.toUpperCase()}*\n`;
-  text += `📅 Date : ${dateStr}\n`;
-  text += `🔖 Réf : #${ref}\n\n`;
-  text += `Bonjour *${reglement.client_nom}*,\n\n`;
-  text += isRetour
-    ? `Nous vous confirmons le remboursement de *${formatCfa(reglement.montant)}* sur votre dossier.\n\n`
-    : `Nous accusons bonne réception de votre versement de *${formatCfa(reglement.montant)}* sur votre compte client.\n\n`;
-
-  text += `💵 *DÉTAIL DU RÈGLEMENT :*\n`;
-  text += `• Montant : *${formatCfa(reglement.montant)}*\n`;
-  text += `• Mode : ${modeLabel}\n`;
-  if (reglement.vendeur_nom) {
-    text += `• Encaissé par : *${reglement.vendeur_nom}*\n`;
-  }
-  if (reglement.dette_avant !== undefined) {
-    text += `• Créance précédente : ${formatCfa(reglement.dette_avant)}\n`;
-  }
-  if (reglement.dette_apres !== undefined) {
-    text += `• *Nouveau solde dû : ${formatCfa(reglement.dette_apres)}*\n`;
-  }
-  if (reglement.note) {
-    text += `• Note : _${reglement.note}_\n`;
-  }
-
-  text += `\n━━━━━━━━━━━━━━━━━━━━━\n`;
-  if (settings?.slogan) text += `📍 _${settings.slogan}_\n`;
-  if (settings?.telephone) text += `📞 Contact : ${settings.telephone}\n`;
-  text += `\n📎 _Votre reçu officiel A4 (PDF) est en pièce jointe._\n`;
-  text += `Merci pour votre confiance et à bientôt chez *${storeName}* ! ✨`;
-
-  return text;
-}
-
-/**
- * Ouvre WhatsApp avec le reçu de règlement et télécharge le PDF A4 officiel
- */
-export async function openWhatsAppDebtReceipt(params: WhatsAppDebtReceiptParams): Promise<boolean> {
-  const phone = cleanPhoneNumber(params.clientTelephone || '');
-  const text = generateDebtReceiptText(params);
-
-  let pdfDoc: any = null;
-  if (params.downloadPdf !== false) {
+  if (navigator.canShare?.({ files: [fichier] }) && window.matchMedia('(pointer: coarse)').matches) {
     try {
-      pdfDoc = generateDebtReceiptA4Pdf({
-        reglement: params.reglement,
-        clientTelephone: params.clientTelephone,
-        settings: params.settings,
-        autoDownload: false,
-      });
-    } catch (e) {
-      console.warn('Erreur lors de la génération du reçu de dette PDF:', e);
+      await navigator.share({ text: texte, files: [fichier] });
+      return;
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return; // partage annulé par l'utilisateur
     }
   }
-
-  // Partage mobile (Web Share API)
-  if (pdfDoc && typeof navigator !== 'undefined' && navigator.share && navigator.canShare) {
-    try {
-      const pdfBlob = pdfDoc.output('blob');
-      const ref = params.reglement.id ? `REG-${params.reglement.id}` : 'Recu_Reglement';
-      const filename = `${ref}_${(params.reglement.client_nom || 'Client').replace(/\s+/g, '_')}.pdf`;
-      const file = new File([pdfBlob], filename, { type: 'application/pdf' });
-
-      if (navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: `Reçu Règlement`,
-          text: text,
-          files: [file],
-        });
-        return true;
-      }
-    } catch {
-      // fallback
-    }
-  }
-
-  // Desktop download + WhatsApp Web
-  if (pdfDoc) {
-    const ref = params.reglement.id ? `REG-${params.reglement.id}` : 'Recu_Reglement';
-    const filename = `${ref}_${(params.reglement.client_nom || 'Client').replace(/\s+/g, '_')}.pdf`;
-    pdfDoc.save(filename);
-  }
-
-  if (phone) {
-    const encodedText = encodeURIComponent(text);
-    const whatsappUrl = `https://wa.me/${phone}?text=${encodedText}`;
-    window.open(whatsappUrl, '_blank');
-    return true;
-  }
-
-  return false;
+  doc.save(fichier.name);
+  const numero = cleanPhoneNumber(params.clientTelephone || '');
+  window.open(`https://wa.me/${numero}?text=${encodeURIComponent(texte)}`, '_blank', 'noopener');
 }

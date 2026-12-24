@@ -5,12 +5,13 @@ import { canAccess, firstAllowedPage } from './services/localAuth';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { LicenceGate } from './components/LicenceGate';
 import { OnlineRequiredGate } from './components/OnlineRequiredGate';
-import { Loader2, Lock } from 'lucide-react';
+import { Button } from './components/ui/Button';
+import { EtatVide } from './components/ui/EtatVide';
+import { PageSkeleton } from './components/ui/Skeleton';
 
 const OwnerConsole = lazy(() => import('./pages/OwnerConsole').then((m) => ({ default: m.OwnerConsole })));
 
-// Chargement à la demande : le bundle initial n'embarque plus recharts,
-// les grosses pages, etc. — elles arrivent quand l'utilisateur les ouvre.
+// Chargement à la demande : chaque page arrive quand on l'ouvre.
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
 const POS = lazy(() => import('./pages/POS').then((m) => ({ default: m.POS })));
 const Ventes = lazy(() => import('./pages/Ventes').then((m) => ({ default: m.Ventes })));
@@ -22,32 +23,14 @@ const Personnel = lazy(() => import('./pages/Personnel').then((m) => ({ default:
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 
 function PageFallback() {
-  return (
-    <div className="flex-1 flex items-center justify-center py-20 text-slate-400">
-      <Loader2 className="w-6 h-6 animate-spin" />
-    </div>
-  );
+  return <PageSkeleton variant="list" />;
 }
 
 function AccessDenied({ onGoHome }: { onGoHome: () => void }) {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center text-center gap-4 p-10">
-      <div className="p-4 rounded-3xl bg-rose-500/10 text-rose-500">
-        <Lock className="w-8 h-8" />
-      </div>
-      <div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Accès restreint</h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
-          Votre rôle ne vous permet pas d'ouvrir cette page.
-        </p>
-      </div>
-      <button
-        onClick={onGoHome}
-        className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors"
-      >
-        Retour à l'accueil
-      </button>
-    </div>
+    <EtatVide titre="Page non autorisée" action={<Button onClick={onGoHome}>Revenir à la caisse</Button>}>
+      Ton rôle ne permet pas d'ouvrir cette page. Demande l'accès à l'administrateur de la boutique.
+    </EtatVide>
   );
 }
 
@@ -76,13 +59,13 @@ function AuthenticatedApp() {
         const page = (() => {
           switch (currentPage) {
             case 'pos':
-              return <POS activeZoneId={activeZoneId} vendeur={personnel} />;
+              return <POS activeZoneId={activeZoneId} vendeur={personnel} onAjouterProduit={canAccess(personnel, 'stock') ? () => setCurrentPage('stock') : undefined} />;
             case 'ventes':
-              return <Ventes activeZoneId={activeZoneId} vendeur={personnel} />;
+              return <Ventes activeZoneId={activeZoneId} />;
             case 'stock':
               return <Stock activeZoneId={activeZoneId} />;
             case 'clients':
-              return <Clients activeZoneId={activeZoneId} vendeur={personnel} />;
+              return <Clients activeZoneId={activeZoneId} />;
             case 'fournisseurs':
               return <Fournisseurs />;
             case 'categories':

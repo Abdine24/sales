@@ -7,15 +7,17 @@
 // Puppeteer gère tout ça correctement) : resolveCssVariablesForCapture, prepareHtmlForCapture,
 // withRenderFrame, renderReceiptPdf — voir server/src/pdfRenderer.js pour le rendu PDF lui-même.
 
-import { RECEIPT_FONT_STACK } from './receiptFonts.js';
+import { RECEIPT_FONT_FACES, RECEIPT_FONT_STACK } from './receiptFonts.js';
 import { PDF_CONTENT_HEIGHT_MM } from './pdfRenderer.js';
+import { formatQuantite, montantLigne } from './unites.js';
 
 const ITEMS_BLOCK_RE = /<!--\s*ITEMS\s*-->([\s\S]*?)<!--\s*\/ITEMS\s*-->/i;
 const IF_BLOCK_RE = /<!--\s*IF_([A-Z0-9_]+)\s*-->([\s\S]*?)<!--\s*\/IF_\1\s*-->/gi;
 
 function formatCfa(value) {
   const rounded = Math.round(value || 0);
-  return `${rounded.toLocaleString('fr-FR')} F`;
+  // Espace insécable ordinaire : l'espace fine de « fr-FR » se lit à peine une fois imprimée.
+  return `${rounded.toLocaleString('fr-FR').replace(/\u202f/g, '\u00a0')}\u00a0F`;
 }
 
 export function escapeHtml(value) {
@@ -41,12 +43,12 @@ function renderAttrBadges(variante) {
 export function renderItemsBlock(rowTemplate, lignes) {
   return lignes
     .map((l, index) => {
-      const total = l.prix_unitaire * l.quantite;
+      const total = montantLigne(l.quantite, l.prix_unitaire);
       return rowTemplate
         .replace(/\{item_index\}/gi, String(index + 1))
         .replace(/\{item_nom\}/gi, escapeHtml(l.nom))
         .replace(/\{item_attributs\}/gi, renderAttrBadges(l.variante))
-        .replace(/\{item_qte\}/gi, String(l.quantite))
+        .replace(/\{item_qte\}/gi, formatQuantite(l.quantite, l.unite))
         .replace(/\{item_prix_unitaire\}/gi, formatCfa(l.prix_unitaire))
         .replace(/\{item_total\}/gi, formatCfa(total));
     })
@@ -65,7 +67,7 @@ export function buildScalarTags(data) {
   const dateStr = new Date(vente.date).toLocaleDateString('fr-FR', {
     day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
   });
-  const sousTotal = lignes.reduce((acc, l) => acc + l.prix_unitaire * l.quantite, 0);
+  const sousTotal = lignes.reduce((acc, l) => acc + montantLigne(l.quantite, l.prix_unitaire), 0);
 
   return {
     boutique: settings?.nom_site || 'iVente Store',
@@ -121,8 +123,8 @@ export function sanitizeTemplateHtml(templateHtml) {
   // passe après celle du dessus, qui a déjà consommé les `min-height: 297mm`.
   html = html.replace(/height:\s*297mm/gi, 'height: auto');
 
-  // Arial partout dans les factures : toute police demandée par le modèle dans une déclaration
-  // font-family (Inter, Roboto, system-ui...) est remplacée par la pile Arial (voir
+  // Inter partout dans les factures : toute police demandée par le modèle dans une déclaration
+  // font-family (Arial, Roboto, system-ui...) est remplacée par la pile Inter (voir
   // receiptFonts.js). La valeur remplacée englobe les noms entre guillemets ('Inter',
   // "Segoe UI") et s'arrête au premier ; } < > ou guillemet non apparié (fin d'un attribut
   // style="..." ou style='...'). La pile insérée est sans guillemets pour ne jamais casser un
@@ -132,10 +134,11 @@ export function sanitizeTemplateHtml(templateHtml) {
     `font-family: ${RECEIPT_FONT_STACK}`
   );
 
-  // 3. Overrides CSS d'impression A4 stricts. Le body est aussi mis en Arial pour les modèles
+  // 3. Overrides CSS d'impression A4 stricts. Le body est aussi mis en Inter pour les modèles
   // qui ne déclarent aucune police.
   const printOverrideCss = `
 <style>
+  ${RECEIPT_FONT_FACES}
   body { font-family: ${RECEIPT_FONT_STACK}; }
   * {
     -webkit-print-color-adjust: exact !important;

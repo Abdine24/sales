@@ -1,12 +1,14 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import { AppSettings, Vente } from '../db/db';
+import type { AppSettings, Reglement, Vente } from '../db/db';
+import inter400 from '../assets/fonts/inter-pdf-400.ttf?url';
+import inter600 from '../assets/fonts/inter-pdf-600.ttf?url';
 import { formatCfa } from './currency';
+import { nomMode } from './paiements';
 
 export interface InvoiceItem {
   nom: string;
   variante?: string;
   quantite: number;
+  unite?: string | null;
   prix_unitaire: number;
 }
 
@@ -37,7 +39,7 @@ function downloadBlob(blob: Blob, filename: string) {
 // une facture A4 vient TOUJOURS d'un modèle ajouté depuis la Console Propriétaire.
 export const AUCUN_MODELE_MESSAGE =
   "Aucun modèle de facture n'est configuré pour cette boutique. " +
-  'Choisissez-en un dans Réglages → Templates de reçus.';
+  "Choisis-en un dans Paramètres, rubrique Reçus et factures.";
 
 // Récupère le PDF de la facture, rendu CÔTÉ SERVEUR par Puppeteer/Chromium à partir du modèle
 // choisi (voir server/src/routes/factures.js) : texte vectoriel réel, pagination native,
@@ -136,205 +138,91 @@ export async function printReceiptA4(params: GenerateInvoicePdfParams): Promise<
   return printBlob(blob);
 }
 
-export interface GenerateDebtReceiptPdfParams {
-  reglement: {
-    id?: number;
-    date: string;
-    client_nom: string;
-    montant: number;
-    mode_paiement: string;
-    vendeur_nom?: string;
-    vendeur_identifiant?: string;
-    dette_avant?: number;
-    dette_apres?: number;
-    type: string;
-    note?: string;
-  };
+export interface RecuReglementParams {
+  reglement: Reglement;
   clientTelephone?: string;
   settings?: AppSettings | null;
-  autoDownload?: boolean;
 }
 
-/**
- * Génère un Reçu officiel A4 de Règlement / Remboursement
- */
-export function generateDebtReceiptA4Pdf({
-  reglement,
-  clientTelephone,
-  settings,
-  autoDownload = true,
-}: GenerateDebtReceiptPdfParams): jsPDF {
-  const doc = new jsPDF({
-    orientation: 'portrait',
-    unit: 'mm',
-    format: 'a4',
+export const referenceReglement = (r: Pick<Reglement, 'id'>) => `REG-${String(r.id ?? 0).padStart(5, '0')}`;
+
+export const nomFichierReglement = (r: Reglement) => `${referenceReglement(r)} ${(r.client_nom || 'Client').replace(/[\\/:*?"<>|]+/g, ' ')}.pdf`;
+
+const enBase64 = async (url: string) => {
+  const octets = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  let binaire = '';
+  for (let i = 0; i < octets.length; i += 8192) binaire += String.fromCharCode(...octets.subarray(i, i + 8192));
+  return btoa(binaire);
+};
+
+/** Reçu A4 d'un règlement de dette ou d'un remboursement, dans la police de l'application. */
+export async function creerRecuReglement({ reglement: r, clientTelephone, settings }: RecuReglementParams) {
+  const [{ default: JsPdf }, normal, gras] = await Promise.all([import('jspdf'), enBase64(inter400), enBase64(inter600)]);
+  const doc = new JsPdf({ unit: 'mm', format: 'a4' });
+  doc.addFileToVFS('Inter-400.ttf', normal);
+  doc.addFont('Inter-400.ttf', 'Inter', 'normal');
+  doc.addFileToVFS('Inter-600.ttf', gras);
+  doc.addFont('Inter-600.ttf', 'Inter', 'bold');
+
+  const GAUCHE = 20;
+  const DROITE = 190;
+  // L'espace fine des milliers n'existe pas dans la police embarquée.
+  const propre = (texte: string) => texte.replace(/[\u202f\u2009]/g, '\u00a0');
+  const ecrire = (texte: string, x: number, y: number, { taille = 10, gras: g = false, gris = false, droite = false, largeur = 0 } = {}) => {
+    doc.setFont('Inter', g ? 'bold' : 'normal');
+    doc.setFontSize(taille);
+    doc.setTextColor(gris ? 95 : 23);
+    const lignes: string[] = largeur ? doc.splitTextToSize(propre(texte), largeur) : [propre(texte)];
+    doc.text(lignes, x, y, { align: droite ? 'right' : 'left' });
+    return y + lignes.length * taille * 0.45;
+  };
+  const trait = (y: number) => {
+    doc.setDrawColor(215);
+    doc.setLineWidth(0.2);
+    doc.line(GAUCHE, y, DROITE, y);
+  };
+
+  const retour = r.type === 'remboursement_retour';
+  const boutique = settings?.nom_site || 'Boutique';
+  let y = ecrire(boutique, GAUCHE, 26, { taille: 16, gras: true, largeur: 95 });
+  const coordonnees = [settings?.localite, settings?.telephone && `Tél. ${settings.telephone}`, settings?.ifu && `IFU ${settings.ifu}`, settings?.rrcm && `RCCM ${settings.rrcm}`];
+  coordonnees.filter(Boolean).forEach((ligne) => (y = ecrire(String(ligne), GAUCHE, y + 0.8, { gris: true, taille: 9.5, largeur: 95 })));
+  ecrire(retour ? 'Reçu de remboursement' : 'Reçu de règlement', DROITE, 26, { taille: 13, gras: true, droite: true });
+  ecrire(referenceReglement(r), DROITE, 32, { gris: true, droite: true });
+  ecrire(new Date(r.date).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }), DROITE, 37.5, { gris: true, droite: true });
+
+  y = Math.max(y, 40) + 8;
+  trait(y);
+  ecrire('Client', GAUCHE, y + 9, { gris: true });
+  ecrire([r.client_nom, clientTelephone].filter(Boolean).join(', '), DROITE, y + 9, { gras: true, droite: true });
+  y += 15;
+  trait(y);
+  ecrire(retour ? 'Montant déduit' : 'Montant reçu', GAUCHE, y + 13, { taille: 11 });
+  ecrire(formatCfa(r.montant), DROITE, y + 14, { taille: 20, gras: true, droite: true });
+  y += 22;
+  trait(y);
+
+  const details: [string, string][] = [];
+  if (!retour) details.push(['Mode de paiement', nomMode(r.mode_paiement)]);
+  if (r.dette_avant != null) details.push(['Dette avant', formatCfa(r.dette_avant)]);
+  if (r.dette_apres != null) details.push(['Reste dû', formatCfa(r.dette_apres)]);
+  if (r.vendeur_nom) details.push([retour ? 'Enregistré par' : 'Reçu par', r.vendeur_nom]);
+  y += 9;
+  details.forEach(([libelle, valeur]) => {
+    ecrire(libelle, GAUCHE, y, { gris: true });
+    ecrire(valeur, DROITE, y, { droite: true, gras: libelle === 'Reste dû' });
+    y += 7.5;
   });
+  if (r.note) y = ecrire(r.note, GAUCHE, y + 2, { gris: true, largeur: DROITE - GAUCHE });
 
-  const storeName = settings?.nom_site || 'iVente Store';
-  const ref = reglement.id ? `REG-${reglement.id.toString().padStart(5, '0')}` : `REG-${Date.now().toString().slice(-5)}`;
-  const dateStr = new Date(reglement.date).toLocaleString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
-  // Top Header Banner
-  doc.setFillColor(15, 23, 42); // slate-900
-  doc.rect(0, 0, 210, 28, 'F');
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(16);
-  doc.setFont('helvetica', 'bold');
-  doc.text(storeName.toUpperCase(), 14, 13);
-
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(203, 213, 225);
-  if (settings?.slogan) {
-    doc.text(settings.slogan, 14, 19);
-  }
-
-  // Titre Reçu Droite
-  doc.setFontSize(13);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(255, 255, 255);
-  const isRetour = reglement.type === 'remboursement_retour';
-  doc.text(isRetour ? 'REÇU DE REMBOURSEMENT' : 'REÇU DE RÈGLEMENT DE CRÉANCE', 196, 13, { align: 'right' });
-
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(147, 197, 253);
-  doc.text(`Réf : ${ref}`, 196, 19, { align: 'right' });
-
-  // Émetteur & Client
-  let yStart = 38;
-
-  // Émetteur
-  doc.setTextColor(15, 23, 42);
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'bold');
-  doc.text('ÉTABLISSEMENT :', 14, yStart);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-  let emetteurY = yStart + 5;
-  if (settings?.localite) {
-    doc.text(`Adresse : ${settings.localite}`, 14, emetteurY);
-    emetteurY += 4.5;
-  }
-  if (settings?.telephone) {
-    doc.text(`Tél : ${settings.telephone}`, 14, emetteurY);
-    emetteurY += 4.5;
-  }
-  if (settings?.ifu || settings?.rrcm) {
-    const fiscal = [settings.ifu ? `IFU : ${settings.ifu}` : '', settings.rrcm ? `RCCM : ${settings.rrcm}` : '']
-      .filter(Boolean)
-      .join(' | ');
-    doc.text(fiscal, 14, emetteurY);
-    emetteurY += 4.5;
-  }
-
-  // Client Box
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(120, yStart - 4, 76, 26, 2, 2, 'FD');
-
-  doc.setTextColor(15, 23, 42);
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'bold');
-  doc.text('CLIENT CONCERNÉ :', 124, yStart + 1);
-
-  doc.setFontSize(9);
-  doc.setTextColor(30, 41, 59);
-  doc.text(reglement.client_nom, 124, yStart + 6);
-
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(71, 85, 105);
-  let clientY = yStart + 11;
-  if (clientTelephone) {
-    doc.text(`Tél : ${clientTelephone}`, 124, clientY);
-    clientY += 4.5;
-  }
-  doc.text(`Date : ${dateStr}`, 124, clientY);
-
-  // Grand Cadre Central du Règlement
-  const tableStartY = Math.max(emetteurY, clientY) + 12;
-
-  doc.setFillColor(isRetour ? 254 : 240, isRetour ? 242 : 253, isRetour ? 242 : 244);
-  doc.setDrawColor(isRetour ? 254 : 167, isRetour ? 202 : 243, isRetour ? 202 : 208);
-  doc.roundedRect(14, tableStartY, 182, 36, 3, 3, 'FD');
-
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(71, 85, 105);
-  doc.text(isRetour ? 'MONTANT DU REMBOURSEMENT EFFECTUÉ' : 'MONTANT DU RÈGLEMENT PERÇU', 105, tableStartY + 10, { align: 'center' });
-
-  doc.setFontSize(22);
-  doc.setTextColor(isRetour ? 225 : 16, isRetour ? 29 : 185, isRetour ? 72 : 129);
-  doc.text(formatCfa(reglement.montant), 105, tableStartY + 22, { align: 'center' });
-
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 116, 139);
-  const modeLabel =
-    reglement.mode_paiement === 'mobile_money'
-      ? 'Mobile money'
-      : reglement.mode_paiement === 'virement'
-      ? 'Virement'
-      : 'Espèces';
-  doc.text(`Mode de versement : ${modeLabel}`, 105, tableStartY + 30, { align: 'center' });
-
-  // Détails de l'opération
-  let curY = tableStartY + 46;
-
-  autoTable(doc, {
-    startY: curY,
-    head: [['Information', 'Détail']],
-    body: [
-      ['Date et Heure du paiement', dateStr],
-      ['Chez qui (Caissier / Vendeur)', `${reglement.vendeur_nom || 'Caissier'}${reglement.vendeur_identifiant ? ` (ID: ${reglement.vendeur_identifiant})` : ''}`],
-      ['Créance avant versement', reglement.dette_avant !== undefined ? formatCfa(reglement.dette_avant) : '—'],
-      ['Montant réglé', formatCfa(reglement.montant)],
-      ['Solde créance restant dû', reglement.dette_apres !== undefined ? formatCfa(reglement.dette_apres) : '0 F'],
-      ['Note / Commentaire', reglement.note || 'Règlement de compte client'],
-    ],
-    theme: 'striped',
-    headStyles: {
-      fillColor: [30, 41, 59],
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      fontSize: 9,
-    },
-    styles: {
-      fontSize: 8.5,
-      cellPadding: 3.5,
-    },
-    columnStyles: {
-      0: { cellWidth: 70, fontStyle: 'bold', textColor: [51, 65, 85] },
-      1: { cellWidth: 112 },
-    },
-  });
-
-  // Footer
-  const pageHeight = doc.internal.pageSize.height;
-  doc.setDrawColor(226, 232, 240);
-  doc.line(14, pageHeight - 20, 196, pageHeight - 20);
-
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(148, 163, 184);
-  doc.text('Ce reçu atteste de la bonne réception du paiement ou du remboursement mentionné ci-dessus.', 105, pageHeight - 14, { align: 'center' });
-  doc.text(`Document officiel certifié par ${storeName} le ${new Date().toLocaleDateString('fr-FR')}`, 105, pageHeight - 9, { align: 'center' });
-
-  const filename = `${ref}_${(reglement.client_nom || 'Client').replace(/\s+/g, '_')}.pdf`;
-
-  if (autoDownload) {
-    doc.save(filename);
-  }
-
+  if (settings?.ticket_footer_message) ecrire(settings.ticket_footer_message, GAUCHE, 280, { gris: true, taille: 9 });
   return doc;
+}
+
+export async function telechargerRecuReglement(params: RecuReglementParams) {
+  (await creerRecuReglement(params)).save(nomFichierReglement(params.reglement));
+}
+
+export async function imprimerRecuReglement(params: RecuReglementParams) {
+  return printBlob((await creerRecuReglement(params)).output('blob'));
 }

@@ -1,8 +1,9 @@
+import policeInter from '../assets/fonts/inter-latin.woff2?url';
+
 /**
  * Utilitaires pour la génération, le rendu SVG et le bip sonore de codes-barres.
  * Supporte le standard Code 128B universel et EAN-13.
  */
-import { currentFontStack } from './appFont';
 
 // Table de motifs pour Code 128 (Patterns des barres/espaces)
 const CODE128_PATTERNS: string[] = [
@@ -147,190 +148,69 @@ export interface DirectPrintOptions {
   format: 'a4' | 'thermal';
   storeName?: string;
   showStoreName: boolean;
-  showProductName: boolean;
   showPrice: boolean;
 }
 
-/**
- * Impression ultra-rapide et isolée via iframe dédiée.
- * Ne bloque pas le navigateur, ne freeze pas l'interface et s'ouvre instantanément.
- */
-export function printBarcodeLabelsDirect(options: DirectPrintOptions): void {
-  const { labels, format, storeName, showStoreName, showProductName, showPrice } = options;
+/** Un nom de produit saisi par un membre de l'équipe ne doit jamais être lu comme du HTML. */
+const echapper = (texte: string) => String(texte).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-  // Création d'une iframe cachée éphémère
+const etiquette = (lbl: BarcodeLabelPrintItem, options: DirectPrintOptions) => `
+  <div class="etiquette">
+    ${options.showStoreName && options.storeName ? `<div class="boutique">${echapper(options.storeName)}</div>` : ''}
+    <div class="nom">${echapper(lbl.nom)}</div>
+    ${lbl.varianteLabel ? `<div class="modele">${echapper(lbl.varianteLabel)}</div>` : ''}
+    <div class="code">${generateBarcodeSVGString(lbl.code_barres)}<span>${echapper(lbl.code_barres)}</span></div>
+    ${options.showPrice && lbl.prix > 0 ? `<div class="prix">${Math.round(lbl.prix).toLocaleString('fr-FR')} F</div>` : ''}
+  </div>`;
+
+/** Imprime les étiquettes depuis une iframe cachée, sans quitter la page. */
+export function printBarcodeLabelsDirect(options: DirectPrintOptions): void {
   const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   iframe.setAttribute('aria-hidden', 'true');
   document.body.appendChild(iframe);
-
-  const doc = iframe.contentWindow?.document;
-  if (!doc) {
+  const fenetre = iframe.contentWindow;
+  if (!fenetre) {
     iframe.remove();
-    window.print();
     return;
   }
 
-  const gridCss =
-    format === 'a4'
-      ? `
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-      padding: 10px;
-      margin: 0;
-      width: 100%;
-      box-sizing: border-box;
-    `
-      : `
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 12px;
-      padding: 5px;
-      margin: 0 auto;
-      max-width: 240px;
-      box-sizing: border-box;
-    `;
+  const police = new URL(policeInter, window.location.href).href;
+  const a4 = options.format === 'a4';
+  fenetre.document.open();
+  fenetre.document.write(`<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Étiquettes</title>
+    <style>
+      @font-face { font-family: 'Inter'; font-weight: 100 900; src: url('${police}') format('woff2'); }
+      @page { ${a4 ? 'size: A4; margin: 8mm;' : 'size: 50mm 30mm; margin: 0;'} }
+      * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body { margin: 0; background: #fff; color: #000; font-family: 'Inter', Arial, sans-serif; }
+      .planche { ${a4 ? 'display: grid; grid-template-columns: repeat(4, 1fr); gap: 2mm;' : ''} }
+      .etiquette {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+        break-inside: avoid; ${a4 ? 'min-height: 28mm; padding: 1.5mm 2mm; border: 1px solid #bbb;' : 'width: 50mm; height: 30mm; padding: 1.5mm 2mm; break-after: page;'}
+      }
+      .etiquette > div { max-width: 100%; }
+      .boutique, .nom, .modele { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .boutique, .modele { font-size: 8px; }
+      .nom { font-size: 11px; font-weight: 600; }
+      .code { width: 100%; margin-top: 1mm; }
+      .code span { display: block; font-size: 9px; }
+      .prix { font-size: 11px; font-weight: 700; }
+    </style>
+  </head>
+  <body><div class="planche">${options.labels.map((lbl) => etiquette(lbl, options)).join('')}</div></body>
+</html>`);
+  fenetre.document.close();
 
-  const stickerCardsHtml = labels
-    .map((lbl) => {
-      const svg = generateBarcodeSVGString(lbl.code_barres);
-      return `
-      <div class="sticker">
-        ${showStoreName ? `<div class="store-name">${storeName || 'Boutique'}</div>` : ''}
-        ${showProductName ? `<div class="product-name">${lbl.nom}</div>` : ''}
-        ${lbl.varianteLabel ? `<div class="variant-name">${lbl.varianteLabel}</div>` : ''}
-        <div class="barcode-box">
-          ${svg}
-          <div class="barcode-num">${lbl.code_barres}</div>
-        </div>
-        ${showPrice ? `<div class="price">${Math.round(lbl.prix).toLocaleString('fr-FR')} F</div>` : ''}
-      </div>
-    `;
-    })
-    .join('');
-
-  const fullHtml = `
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <meta charset="utf-8" />
-        <title>Étiquettes Codes-barres</title>
-        <style>
-          @page {
-            size: auto;
-            margin: 6mm;
-          }
-          * {
-            box-sizing: border-box;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-          }
-          body {
-            font-family: ${currentFontStack()};
-            margin: 0;
-            padding: 0;
-            background: #fff;
-            color: #000;
-          }
-          .sheet {
-            ${gridCss}
-          }
-          .sticker {
-            border: 1px solid #aaa;
-            border-radius: 6px;
-            padding: 6px 8px;
-            text-align: center;
-            background: #fff;
-            page-break-inside: avoid;
-            break-inside: avoid;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: space-between;
-            min-height: 95px;
-          }
-          .store-name {
-            font-size: 8px;
-            font-weight: 900;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            color: #555;
-            margin-bottom: 2px;
-            max-width: 100%;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-          }
-          .product-name {
-            font-size: 11px;
-            font-weight: 700;
-            color: #000;
-            line-height: 1.1;
-            margin-bottom: 2px;
-            max-width: 100%;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-          }
-          .variant-name {
-            font-size: 10px;
-            font-weight: 700;
-            color: #4b0082;
-            margin-bottom: 2px;
-            max-width: 100%;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-          }
-          .barcode-box {
-            width: 100%;
-            margin: 3px 0;
-          }
-          .barcode-num {
-            font-size: 9px;
-            font-weight: 800;
-            letter-spacing: 1.5px;
-            color: #000;
-            margin-top: 1px;
-          }
-          .price {
-            font-size: 11px;
-            font-weight: 900;
-            color: #000;
-            margin-top: 2px;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="sheet">
-          ${stickerCardsHtml}
-        </div>
-      </body>
-    </html>
-  `;
-
-  doc.open();
-  doc.write(fullHtml);
-  doc.close();
-
-  // Déclencher l'impression immédiatement dès que l'iframe est prête (Arial est une police
-  // installée sur l'appareil : rien à charger)
-  iframe.contentWindow?.focus();
-  setTimeout(() => {
-    try {
-      iframe.contentWindow?.print();
-    } catch {
-      window.print();
-    } finally {
-      // Nettoyage de l'iframe après déclenchement
-      setTimeout(() => iframe.remove(), 2000);
-    }
-  }, 50);
+  const imprimer = () => {
+    fenetre.focus();
+    fenetre.print();
+    window.setTimeout(() => iframe.remove(), 2000);
+  };
+  // La police doit être là avant l'impression, sans jamais la bloquer.
+  Promise.race([fenetre.document.fonts.load("600 11px 'Inter'"), new Promise((r) => setTimeout(r, 1500))]).then(imprimer, imprimer);
 }
