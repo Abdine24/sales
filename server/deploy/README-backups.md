@@ -1,21 +1,25 @@
 # Sauvegardes de la base Postgres (VPS)
 
 Toutes les boutiques vivent dans **un seul** conteneur `postgres` et un seul volume Docker
-(`pg_data`) : la base de contrôle `control_plane` + une base `tenant_<slug>` par boutique. Sans
-sauvegarde, une erreur de manipulation, une mise à jour ratée ou un disque perdu = toutes les
-boutiques perdues. Le service `backup` de `docker-compose.yml` s'en charge.
+(`pg_data`) : la base de contrôle `control_plane` + une base par boutique (`tenant_<slug>`, sauf
+la toute première boutique, dont la base s'appelle `vente`). Sans sauvegarde, une erreur de
+manipulation, une mise à jour ratée ou un disque perdu = toutes les boutiques perdues. Le service
+`backup` de `docker-compose.yml` s'en charge.
 
 ## Ce que fait le service `backup`
 
 - **Une fois par jour** (à `BACKUP_TIME`, heure **UTC**, défaut `02:30`), un `pg_dump` de
-  **chaque** base : `control_plane` + toutes les bases listées dans `control_plane.boutiques`
-  (colonne `db_name`), y compris les boutiques suspendues.
-- Format **custom compressé** (`pg_dump -Fc`), un fichier par base. Chaque fichier est relu
-  (`pg_restore --list`) avant d'être validé, et un fichier `SHA256SUMS` est écrit à côté.
+  **chaque** base du serveur, y compris celles des boutiques suspendues.
+- **Rattrapage** : si le VPS était éteint à l'heure dite, la sauvegarde se fait à son
+  redémarrage. En cas d'échec, 3 essais au plus par jour, espacés d'une heure.
+- Format **custom compressé** (`pg_dump -Fc`), un fichier par base. Chaque fichier est relu en
+  entier avant d'être validé, et un fichier `SHA256SUMS` est écrit à côté.
+- **Contrôle** : une boutique active sans base, ou un annuaire des boutiques vide, compte comme un
+  échec. (Sur une plateforme neuve, l'échec est donc normal jusqu'à la première boutique.)
 - Les rôles Postgres (`globals.sql`, sans mot de passe) sont aussi sauvegardés.
-- **Rotation** : garde les `BACKUP_RETENTION_DAYS` derniers jours (défaut **14**). La rotation
-  n'a lieu qu'après une sauvegarde **entièrement réussie** : si les sauvegardes échouent
-  pendant des jours, les dernières bonnes ne sont jamais supprimées.
+- **Rotation** : garde les `BACKUP_RETENTION_DAYS` derniers jours (défaut **14**). Une bonne
+  sauvegarde n'est supprimée qu'après une sauvegarde **entièrement réussie** : si les
+  sauvegardes échouent pendant des jours, les dernières bonnes restent, ici comme à distance.
 - **Copie hors du VPS, optionnelle** : si `BACKUP_REMOTE` est défini, les sauvegardes sont
   copiées avec `rclone` vers un stockage compatible S3. Sans cette variable, **rien ne sort du
   VPS** (copie locale uniquement).
@@ -29,16 +33,29 @@ partir du seul `docker-compose.yml`, il n'y a donc aucun fichier à copier à la
 1. Fusionner la PR, puis **attendre la fin** du workflow GitHub « Build & Push API image » :
    le service `backup` a besoin de la nouvelle image (sinon le conteneur redémarre en boucle
    faute de trouver `/app/backup/scheduler.sh`).
-2. Mettre à jour le projet `vente-api` sur le VPS avec le nouveau `docker-compose.yml`
-   (comme d'habitude, outil `VPS_updateProjectV1`). Aucune nouvelle variable n'est obligatoire :
-   le service réutilise `POSTGRES_PASSWORD`.
-3. Vérifier qu'il tourne, puis lancer **une première sauvegarde à la main** (depuis le dossier
-   du projet sur le VPS, ex. `/docker/vente-api`) :
+2. Sur le VPS, en `root` : garder une copie de l'ancien `docker-compose.yml`, le remplacer par
+   celui du dépôt, puis démarrer **seulement** le nouveau service. `--no-deps` évite de toucher à
+   Postgres et à l'API : aucune coupure pour les boutiques.
+   ```bash
+   cd /docker/vente-api
+   cp docker-compose.yml docker-compose.yml.avant-backup
+   # ... remplacer docker-compose.yml ...
+   docker compose pull backup
+   docker compose up -d --no-deps backup
+   ```
+   Aucune nouvelle variable n'est obligatoire : le service réutilise `POSTGRES_PASSWORD`.
+3. La première sauvegarde démarre toute seule. Vérifier au bout d'une minute :
    ```bash
    docker compose logs backup
+   ```
+   La dernière ligne doit être `fin — N base(s), 0 échec(s) -> <dossier>`. Pour en lancer une à la
+   main, à tout moment :
+   ```bash
    docker compose exec backup sh /app/backup/pg-backup.sh
    ```
-   La dernière ligne doit être `fin — N boutique(s) + control_plane, 0 échec(s) -> <dossier>`.
+
+> Au prochain `docker compose up -d` complet, Postgres sera recréé une fois (son étiquette
+> d'image change, pas ses données) : quelques secondes de coupure, à faire hors des heures de vente.
 
 Variables optionnelles (paramètre `environment` du déploiement, comme les autres) :
 
@@ -59,9 +76,10 @@ Dans le volume Docker `pg_backups`, monté sur `/backups` dans le conteneur `bac
     control_plane.dump
     tenant_boutiquea.dump
     tenant_ma-boutique.dump
+    vente.dump                <- la première boutique
     globals.sql
     SHA256SUMS
-  2026-11-10_023000.ECHEC/    <- au moins une base a échoué (les autres dumps sont bons)
+  2026-11-10_023000.ECHEC/    <- au moins un problème (les dumps présents sont bons)
   last_success                <- date de la dernière sauvegarde 100 % réussie
 ```
 
@@ -201,28 +219,29 @@ rclone copy "$BACKUP_REMOTE/2026-11-09_023000" /backups/rapatrie/2026-11-09_0230
 ## 5. Tout reconstruire (VPS perdu ou volume `pg_data` détruit)
 
 1. Redéployer le projet sur un VPS (même `docker-compose.yml`, même `POSTGRES_PASSWORD`), mais
-   **sans démarrer l'API** tout de suite : `docker compose up -d postgres backup`.
+   **sans démarrer l'API** tout de suite : `docker compose up -d postgres backup`. Le service
+   `backup` signale un échec tant que les bases ne sont pas revenues : c'est normal.
 2. Rapatrier le dernier dossier de sauvegarde complet (sans `.ECHEC`) depuis la copie distante :
    ```bash
    docker compose exec backup sh -c 'rclone lsf "$BACKUP_REMOTE" | tail -3'
    docker compose exec backup sh -c 'rclone copy "$BACKUP_REMOTE/2026-11-09_023000" /backups/2026-11-09_023000'
    ```
-3. Recréer toutes les bases depuis les dumps (`--create` crée chaque base sous son nom
-   d'origine — elles ne doivent pas déjà exister) :
+3. Recréer toutes les bases depuis les dumps :
    ```bash
-   docker compose exec backup sh -c '
-     D=/backups/2026-11-09_023000
-     cd "$D" && sha256sum -c SHA256SUMS || exit 1
-     for f in "$D"/control_plane.dump "$D"/tenant_*.dump; do
-       echo "== $f"
-       pg_restore --create --dbname=postgres --no-owner --exit-on-error "$f" || echo "ÉCHEC: $f"
-     done'
+   docker compose exec backup sh /app/backup/pg-restore.sh /backups/2026-11-09_023000
    ```
+   Le script vérifie les fichiers, puis recrée chaque base, y compris `vente`. Il n'écrase
+   **jamais** de données : si une base existe déjà avec des tables, il s'arrête sans rien modifier.
+   Pour ne recréer que certaines bases, ajouter leurs noms à la fin de la commande.
    `globals.sql` n'est utile que si d'autres rôles que `vente` ont été créés à la main (le rôle
    `vente` est recréé par l'image à partir de `POSTGRES_PASSWORD`).
 4. Démarrer l'API : `docker compose up -d`.
 
 ## 6. Tester régulièrement
+
+À chaque changement des scripts, du `Dockerfile` ou du compose, le workflow « Test backups »
+construit l'image et rejoue sauvegardes, pannes et restaurations dans Docker. Il ne remplace pas un
+essai sur les vraies données :
 
 Une sauvegarde jamais restaurée n'est pas une sauvegarde. Une fois par mois, faire les étapes
 1 à 3 du § 4 sur une boutique (sans l'échange), comparer quelques chiffres avec l'app, puis
@@ -230,26 +249,23 @@ supprimer la base `_restore`.
 
 ## Versions
 
-Toutes épinglées (aucun tag flottant `:16-alpine`, `:20-alpine`) :
-
 | Composant | Version | Où |
 |---|---|---|
 | Serveur Postgres | `postgres:16.15-alpine3.23` | `deploy/docker-compose.yml` |
 | Node.js (image API + backup) | `node:20.20.2-alpine3.23` | `server/Dockerfile` |
-| Client `pg_dump` / `pg_restore` / `psql` | `postgresql16-client~16.15` (Alpine 3.23) | `server/Dockerfile` |
-| rclone | `rclone~1.72` (Alpine 3.23) | `server/Dockerfile` |
+| Client `pg_dump` / `pg_restore` / `psql` | `postgresql16-client` (dernière 16.x d'Alpine) | `server/Dockerfile` |
+| rclone | dernière version d'Alpine 3.23 | `server/Dockerfile` |
 | Dépendances npm de l'API | celles de `server/package-lock.json` (`npm ci`) | `server/Dockerfile` |
 
-Règles :
-- **Client = serveur** : `postgresql16-client` doit rester sur la même version que l'image
-  `postgres`. Les changer ensemble.
-- **Version mineure** (16.15 → 16.16) : simple changement de tag, sans risque pour les données.
+- **Client et serveur : même version majeure** (16). Le workflow « Test backups » le vérifie. La
+  version mineure peut différer.
+- **Ne pas figer la version mineure des paquets Alpine** (`postgresql16-client~16.15`) : Alpine
+  retire l'ancienne dès que la nouvelle sort, et l'image de l'API ne se construit plus.
+- **Version mineure du serveur** (16.15 → 16.16) : simple changement de tag, sans risque pour les
+  données.
 - **Version majeure** (16 → 17) : **jamais** un simple changement de tag, le serveur ne
   démarrerait plus sur l'ancien volume. Il faut une migration (sauvegarde puis restauration
   dans un nouveau serveur, ou `pg_upgrade`), à préparer à part.
-- Si le build CI échoue sur `apk add` (`postgresql16-client~16.15` ou `rclone~1.72`
-  introuvable), c'est qu'Alpine a publié une version plus récente : mettre à jour le numéro
-  dans le `Dockerfile` (et l'image `postgres` du compose pour le client Postgres).
 
 ## Notes techniques
 
@@ -260,5 +276,5 @@ Règles :
   seule erreur signalée.
 - Une sauvegarde ne s'exécute jamais deux fois en même temps (verrou `/backups/.lock`). Un
   passage interrompu (conteneur arrêté en plein dump) est marqué `.ECHEC` au passage suivant.
-- Script : `server/backup/pg-backup.sh` (un passage) et `server/backup/scheduler.sh` (boucle
-  quotidienne, point d'entrée du conteneur).
+- Scripts, dans `server/backup/` : `pg-backup.sh` (un passage), `scheduler.sh` (boucle quotidienne,
+  point d'entrée du conteneur) et `pg-restore.sh` (recrée des bases, § 5).
