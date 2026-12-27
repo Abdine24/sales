@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { UNITE_PAR_DEFAUT, UNITES, arrondiQuantite, estUnite, quantiteValide } from '../unites.js';
+import { PIECE, arrondiQuantite, lireFractions, quantiteValide, uniteExiste } from '../unites.js';
 
 export const produitsRouter = Router();
 
@@ -12,14 +12,10 @@ const montantOuNull = (value, champ) => {
   return value;
 };
 
-const stockValide = (value, unite, champ) => {
+const stockValide = (value, fraction, champ) => {
   const quantite = value ?? 0;
-  if (!quantiteValide(quantite, unite, { zero: true })) {
-    throw badRequest(
-      UNITES[unite].decimales === 0
-        ? `${champ} : un nombre entier est attendu pour un produit vendu à la pièce.`
-        : `${champ} : nombre invalide (${UNITES[unite].decimales} chiffres après la virgule au maximum).`
-    );
+  if (!quantiteValide(quantite, fraction, { zero: true })) {
+    throw badRequest(fraction ? `${champ} : nombre invalide (3 chiffres après la virgule au maximum).` : `${champ} : écris un nombre entier.`);
   }
   return arrondiQuantite(quantite);
 };
@@ -29,7 +25,7 @@ const json = (value) => (value == null ? null : JSON.stringify(value));
 // Variantes d'un produit. `actuelles` : celles déjà en base. Leur stock n'est JAMAIS repris du
 // formulaire : il n'évolue que par une vente, un retour, un achat ou un ajustement. Sinon,
 // enregistrer une fiche ouverte avant une vente remettait en stock ce qui venait d'être vendu.
-function lireVariantes(variantes, unite, actuelles = []) {
+function lireVariantes(variantes, fraction, actuelles = []) {
   if (!Array.isArray(variantes)) return null;
   const enBase = new Map(actuelles.map((v) => [v.id, v]));
   const vues = new Set();
@@ -42,14 +38,16 @@ function lireVariantes(variantes, unite, actuelles = []) {
       attributs: v.attributs && typeof v.attributs === 'object' ? v.attributs : {},
       prix: existante?.prix ?? montantOuNull(v.prix, `Prix de la variante ${index + 1}`) ?? 0,
       stock: existante
-        ? stockValide(existante.stock, unite, `Stock de la variante ${index + 1}`)
-        : stockValide(v.stock, unite, `Stock de la variante ${index + 1}`),
+        ? stockValide(existante.stock, fraction, `Stock de la variante ${index + 1}`)
+        : stockValide(v.stock, fraction, `Stock de la variante ${index + 1}`),
       cout_achat_unitaire: montantOuNull(v.cout_achat_unitaire, `Prix d'achat de la variante ${index + 1}`) ?? undefined,
       code_barres: texte(v.code_barres, 80) ?? undefined,
       image_url: v.image_url || undefined,
     };
   });
 }
+
+const UNITE_INCONNUE = "Cette unité n'existe pas ou plus. Choisis-en une autre.";
 
 const totalStock = (variantes) => arrondiQuantite(variantes.reduce((sum, v) => sum + v.stock, 0));
 
@@ -80,10 +78,11 @@ produitsRouter.post('/', async (req, res) => {
   const p = req.body || {};
   const nom = texte(p.nom, 200);
   if (!nom) throw badRequest('Le nom du produit est requis.');
-  const unite = p.unite ?? UNITE_PAR_DEFAUT;
-  if (!estUnite(unite)) throw badRequest('Unité de vente inconnue.');
+  const unite = p.unite ?? PIECE;
+  if (!(await uniteExiste(req.tenantPool, unite))) throw badRequest(UNITE_INCONNUE);
+  const fraction = (await lireFractions(req.tenantPool))(unite);
 
-  const variantes = p.is_variable ? lireVariantes(p.variantes_detaillees, unite) : null;
+  const variantes = p.is_variable ? lireVariantes(p.variantes_detaillees, fraction) : null;
   const { rows } = await req.tenantPool.query(
     `insert into produits
       (nom, unite, prix, cout_achat_unitaire, stock, code_barres, categorie, min_stock, image_url,
@@ -92,8 +91,8 @@ produitsRouter.post('/', async (req, res) => {
      returning *`,
     [
       nom, unite, montantOuNull(p.prix, 'Prix') ?? 0, montantOuNull(p.cout_achat_unitaire, "Prix d'achat"),
-      variantes?.length ? totalStock(variantes) : stockValide(p.stock, unite, 'Stock'),
-      texte(p.code_barres, 80), texte(p.categorie, 120), stockValide(p.min_stock, unite, "Seuil d'alerte"),
+      variantes?.length ? totalStock(variantes) : stockValide(p.stock, fraction, 'Stock'),
+      texte(p.code_barres, 80), texte(p.categorie, 120), stockValide(p.min_stock, fraction, "Seuil d'alerte"),
       p.image_url ?? null, json(p.variantes), Boolean(p.is_variable), json(p.attributs), json(variantes), p.zone_id ?? null,
     ]
   );
@@ -122,18 +121,19 @@ produitsRouter.put('/:id', async (req, res) => {
       return nom;
     });
     const unite = p.unite ?? actuel.unite;
-    if (!estUnite(unite)) throw badRequest('Unité de vente inconnue.');
+    const fraction = (await lireFractions(client))(unite);
     if (unite !== actuel.unite) {
+      if (!(await uniteExiste(client, unite))) throw badRequest(UNITE_INCONNUE);
       champs.unite = unite;
       // 2,5 kg en stock ne veulent rien dire à la pièce : il faut d'abord ajuster le stock.
-      if (!quantiteValide(actuel.stock, unite, { zero: true })) {
+      if (![actuel.stock, ...(actuel.variantes_detaillees || []).map((v) => v.stock)].every((n) => quantiteValide(n || 0, fraction, { zero: true }))) {
         throw badRequest(`Le stock actuel (${actuel.stock}) ne convient pas à cette unité. Ajuste-le d'abord à un nombre entier.`);
       }
     }
     garder('cout_achat_unitaire', () => montantOuNull(p.cout_achat_unitaire, "Prix d'achat"));
     garder('code_barres', () => texte(p.code_barres, 80));
     garder('categorie', () => texte(p.categorie, 120));
-    garder('min_stock', () => stockValide(p.min_stock, unite, "Seuil d'alerte"));
+    garder('min_stock', () => stockValide(p.min_stock, fraction, "Seuil d'alerte"));
     garder('image_url', () => p.image_url || null);
     garder('variantes', () => json(p.variantes));
     garder('attributs', () => json(p.attributs));
@@ -145,7 +145,7 @@ produitsRouter.put('/:id', async (req, res) => {
       champs.variantes_detaillees = null;
       champs.attributs = null;
     } else if (estVariable && p.variantes_detaillees !== undefined) {
-      const variantes = lireVariantes(p.variantes_detaillees, unite, actuel.variantes_detaillees || []);
+      const variantes = lireVariantes(p.variantes_detaillees, fraction, actuel.variantes_detaillees || []);
       champs.variantes_detaillees = json(variantes);
       if (variantes?.length) champs.stock = totalStock(variantes);
     }

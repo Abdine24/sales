@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { arrondiQuantite, quantiteValide, UNITES } from '../unites.js';
+import { arrondiQuantite, lireFractions, quantiteValide } from '../unites.js';
 
 export const ajustementsStockRouter = Router();
 
@@ -23,11 +23,11 @@ ajustementsStockRouter.post('/', async (req, res) => {
     const { rows: produitRows } = await client.query('select * from produits where id=$1 for update', [body.produit_id]);
     const produit = produitRows[0];
     if (!produit) throw httpError(404, 'Produit introuvable.');
-    if (!quantiteValide(body.nouveau_stock, produit.unite, { zero: true })) {
-      const { decimales } = UNITES[produit.unite];
-      throw httpError(400, decimales === 0
-        ? 'Le nouveau stock doit être un nombre entier, positif ou nul.'
-        : `Le nouveau stock doit être positif ou nul, avec ${decimales} chiffres après la virgule au maximum.`);
+    const fraction = (await lireFractions(client))(produit.unite);
+    if (!quantiteValide(body.nouveau_stock, fraction, { zero: true })) {
+      throw httpError(400, fraction
+        ? 'Le nouveau stock doit être positif ou nul, avec 3 chiffres après la virgule au maximum.'
+        : 'Le nouveau stock doit être un nombre entier, positif ou nul.');
     }
     const nouveauStock = arrondiQuantite(body.nouveau_stock);
 

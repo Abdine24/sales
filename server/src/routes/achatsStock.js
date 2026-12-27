@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { arrondiQuantite, messageQuantite, quantiteValide } from '../unites.js';
+import { arrondiQuantite, lireFractions, messageQuantite, quantiteValide } from '../unites.js';
 
 export const achatsStockRouter = Router();
 
@@ -22,8 +22,9 @@ achatsStockRouter.post('/', async (req, res) => {
     const { rows: produitRows } = await client.query('select * from produits where id=$1 for update', [body.produit_id]);
     const produit = produitRows[0];
     if (!produit) throw httpError(404, 'Produit introuvable.');
-    if (!quantiteValide(body.quantite, produit.unite)) {
-      throw httpError(400, `« ${produit.nom} » : ${messageQuantite(produit.unite)}`);
+    const fraction = (await lireFractions(client))(produit.unite);
+    if (!quantiteValide(body.quantite, fraction)) {
+      throw httpError(400, `« ${produit.nom} » : ${messageQuantite(fraction)}`);
     }
     const quantite = arrondiQuantite(body.quantite);
     const coutUnitaire = body.cout_unitaire ?? (body.cout_total ? body.cout_total / quantite : null);

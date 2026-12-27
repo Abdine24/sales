@@ -46,9 +46,10 @@ export function renderItemsBlock(rowTemplate, lignes) {
       const total = montantLigne(l.quantite, l.prix_unitaire);
       return rowTemplate
         .replace(/\{item_index\}/gi, String(index + 1))
-        .replace(/\{item_nom\}/gi, escapeHtml(l.nom))
-        .replace(/\{item_attributs\}/gi, renderAttrBadges(l.variante))
-        .replace(/\{item_qte\}/gi, formatQuantite(l.quantite, l.unite))
+        // Fonctions et non textes : « $& » dans un nom saisi serait interprété par replace().
+        .replace(/\{item_nom\}/gi, () => escapeHtml(l.nom))
+        .replace(/\{item_attributs\}/gi, () => renderAttrBadges(l.variante))
+        .replace(/\{item_qte\}/gi, () => escapeHtml(formatQuantite(l.quantite, l.unite)))
         .replace(/\{item_prix_unitaire\}/gi, formatCfa(l.prix_unitaire))
         .replace(/\{item_total\}/gi, formatCfa(total));
     })

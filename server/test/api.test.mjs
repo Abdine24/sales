@@ -84,15 +84,20 @@ before(async () => {
     alter table achats_stock drop column unite, alter column quantite type integer;
     alter table ajustements_stock drop column unite, alter column ancien_stock type integer,
       alter column nouveau_stock type integer, alter column delta type integer;
-    alter table settings drop column unites;
     insert into produits (nom, prix, cout_achat_unitaire, stock) values ('Produit historique', 750, 500, 12);
     insert into licence (cle, duree_jours, expire_le) values ('TEST', 365, now() + interval '100 days');
     insert into settings (id, nom_site, saisie_prix_a_la_vente) values ('principale', 'Boutique de test', false);`;
+  // La boutique « dormante » vient de la version intermédiaire : liste d'unités fixe, dans settings.
+  const listeFixe = `
+    drop table unites;
+    alter table settings add column unites jsonb;
+    insert into settings (id, unites) values ('principale', '["piece","kg","metre"]');
+    insert into produits (nom, unite, stock) values ('Tissu', 'metre', 2.5), ('Huile', 'litre', 4), ('Savon', 'piece', 3);`;
 
   const equipe = { alpha: { admin: 'admin', gerant: 'gerant', caissier: 'caissier', inactif: 'caissier' }, beta: { adminBeta: 'admin' }, dormante: {} };
   for (const [slug, membres] of Object.entries(equipe)) {
     await sql(`tenant_${slug}`, schema);
-    await sql(`tenant_${slug}`, retourArriere);
+    await sql(`tenant_${slug}`, slug === 'dormante' ? listeFixe : retourArriere);
     const [boutique] = await sql(
       'control_plane',
       'insert into boutiques (slug, nom, db_name, status) values ($1,$1,$2,$3) returning id',
@@ -153,9 +158,10 @@ describe('mise à niveau des boutiques existantes', () => {
     assert.equal(produit.stock, 12);
   });
 
-  test('une boutique suspendue est mise à niveau aussi', async () => {
-    const colonnes = await sql('tenant_dormante', "select 1 from information_schema.columns where table_name='produits' and column_name='unite'");
-    assert.equal(colonnes.length, 1);
+  test("reprend la liste d'unités fixe de la version précédente, même boutique suspendue", async () => {
+    assert.deepEqual((await sql('tenant_dormante', 'select nom from unites order by nom')).map((u) => u.nom).sort(), ['kg', 'litre', 'mètre']);
+    assert.deepEqual((await sql('tenant_dormante', 'select unite from produits order by id')).map((p) => p.unite), ['mètre', 'litre', 'piece']);
+    assert.equal((await sql('tenant_dormante', "select 1 from information_schema.columns where table_name='settings' and column_name='unites'")).length, 0);
   });
 
   test('rejouer le schéma sur une base à jour ne change rien', async () => {
@@ -166,8 +172,15 @@ describe('mise à niveau des boutiques existantes', () => {
 });
 
 describe('unités de vente', () => {
+  before(async () => {
+    for (const [nom, fractionnable] of [['kg', true], ['litre', true], ['mètre', true], ['carton', false]]) {
+      const { status, data } = await appel('admin', 'POST', '/unites', { nom, fractionnable });
+      assert.equal(status, 201, JSON.stringify(data));
+    }
+  });
+
   test('vend au kilo, au litre et au mètre, stock exact', async () => {
-    for (const [unite, stock, quantite, reste] of [['kg', 10, 1.255, 8.745], ['litre', 5.5, 0.75, 4.75], ['metre', 30, 2.4, 27.6]]) {
+    for (const [unite, stock, quantite, reste] of [['kg', 10, 1.255, 8.745], ['litre', 5.5, 0.75, 4.75], ['mètre', 30, 2.4, 27.6]]) {
       const p = await creerProduit({ nom: `Produit ${unite}`, unite, stock });
       const { status, data } = await vendre([{ produit_id: p.id, quantite, prix_unitaire: 1000 }]);
       assert.equal(status, 201, JSON.stringify(data));
@@ -186,8 +199,8 @@ describe('unités de vente', () => {
   test('refuse une fraction de pièce et une précision trop fine', async () => {
     const piece = await creerProduit({ nom: 'Savon', stock: 10 });
     const kilo = await creerProduit({ nom: 'Riz', unite: 'kg', stock: 10 });
-    const metre = await creerProduit({ nom: 'Tissu', unite: 'metre', stock: 10 });
-    for (const [p, quantite] of [[piece, 1.5], [kilo, 0.0005], [metre, 1.255]]) {
+    const carton = await creerProduit({ nom: 'Bière', unite: 'carton', stock: 10 });
+    for (const [p, quantite] of [[piece, 1.5], [kilo, 0.0005], [carton, 0.5]]) {
       const { status } = await vendre([{ produit_id: p.id, quantite, prix_unitaire: 100 }]);
       assert.equal(status, 400);
       assert.equal((await lireProduit(p.id)).stock, 10);
@@ -207,7 +220,7 @@ describe('unités de vente', () => {
     const p = await creerProduit({ nom: 'Sucre', unite: 'kg', stock: 1.5 });
     const { status, data } = await vendre([{ produit_id: p.id, quantite: 2, prix_unitaire: 100 }]);
     assert.equal(status, 409);
-    assert.match(data.error, /1,5 kg/);
+    assert.match(data.error, /1,5\u00a0kg/);
   });
 
   test("changer d'unité : refusé vers la pièce tant que le stock n'est pas entier", async () => {
@@ -233,7 +246,7 @@ describe('unités de vente', () => {
 
   test('variantes : la ligne vendue baisse, le total suit', async () => {
     const p = await creerProduit({
-      nom: 'Pagne', unite: 'metre', is_variable: true, attributs: [{ nom: 'Couleur', valeurs: ['Bleu', 'Rouge'] }],
+      nom: 'Pagne', unite: 'mètre', is_variable: true, attributs: [{ nom: 'Couleur', valeurs: ['Bleu', 'Rouge'] }],
       variantes_detaillees: [{ id: 'b', attributs: { Couleur: 'Bleu' }, stock: 10.5 }, { id: 'r', attributs: { Couleur: 'Rouge' }, stock: 4 }],
     });
     assert.equal(p.stock, 14.5);
@@ -244,15 +257,57 @@ describe('unités de vente', () => {
     assert.equal(apres.variantes_detaillees.find((v) => v.id === 'b').stock, 8.25);
   });
 
-  test('choix des unités de la boutique', async () => {
-    assert.equal((await appel('admin', 'GET', '/settings')).data.unites, null);
-    assert.deepEqual((await appel('admin', 'PUT', '/settings', { unites: ['kg', 'piece', 'kg', 'tonne'] })).data.unites, ['kg', 'piece']);
-    assert.equal((await appel('admin', 'PUT', '/settings', { unites: [] })).status, 400);
-    assert.equal((await appel('caissier', 'PUT', '/settings', { unites: ['kg'] })).status, 403);
-    // Enregistrer un autre réglage n'efface ni les unités ni le nom.
+  test("l'administrateur saisit ses unités, sans doublon ni nom vide", async () => {
+    const { status, data } = await appel('admin', 'POST', '/unites', { nom: '  m²  ' });
+    assert.equal(status, 201);
+    assert.deepEqual({ ...data, id: 0 }, { id: 0, nom: 'm²', fractionnable: true, produits: 0 });
+    for (const [nom, attendu] of [['KG', 409], ['Pièce', 409], ['piece', 409], ['   ', 400], [undefined, 400], [12, 400], ['x'.repeat(25), 400]]) {
+      assert.equal((await appel('admin', 'POST', '/unites', { nom })).status, attendu, String(nom));
+    }
+    for (const qui of ['gerant', 'caissier']) {
+      assert.equal((await appel(qui, 'POST', '/unites', { nom: 'sac' })).status, 403);
+      assert.equal((await appel(qui, 'GET', '/unites')).status, 200);
+    }
+    const { data: reglages } = await appel('caissier', 'GET', '/settings');
+    assert.deepEqual(reglages.unites.map((u) => u.nom), ['carton', 'kg', 'litre', 'm²', 'mètre']);
+    assert.equal((await appel('adminBeta', 'GET', '/settings', undefined, { boutique: 'beta' })).data.unites.length, 0, 'chaque boutique a ses unités');
+  });
+
+  test("renommer une unité suit les produits, pas l'historique", async () => {
+    const { data: sac } = await appel('admin', 'POST', '/unites', { nom: 'sac', fractionnable: false });
+    const p = await creerProduit({ nom: 'Maïs', unite: 'sac', stock: 9 });
+    const { data: vente } = await vendre([{ produit_id: p.id, quantite: 2, prix_unitaire: 100 }]);
+    const { status, data } = await appel('admin', 'PUT', `/unites/${sac.id}`, { nom: 'sac de 50 kg' });
+    assert.equal(status, 200);
+    assert.deepEqual(data, { id: sac.id, nom: 'sac de 50 kg', fractionnable: false, produits: 1 });
+    assert.equal((await lireProduit(p.id)).unite, 'sac de 50 kg');
+    assert.equal((await sql('tenant_alpha', 'select unite from lignes_vente where vente_id=$1', [vente.vente.id]))[0].unite, 'sac');
+    // L'ancienne vente reste retournable malgré l'unité renommée.
+    assert.equal((await appel('admin', 'POST', '/retours', { vente_id: vente.vente.id, mode_remboursement: 'especes', motif: 'autre', lignes: [{ produit_id: p.id, quantite: 1 }] })).status, 201);
+    assert.equal((await appel('admin', 'PUT', `/unites/${sac.id}`, { nom: 'Kg' })).status, 409);
+    const trop = await vendre([{ produit_id: p.id, quantite: 50, prix_unitaire: 100 }]);
+    assert.match(trop.data.error, /il reste 8\u00a0sacs de 50 kg/);
+  });
+
+  test('une unité utilisée ne se supprime pas, une unité libre oui', async () => {
+    const { data: bidon } = await appel('admin', 'POST', '/unites', { nom: 'bidon' });
+    const p = await creerProduit({ nom: 'Eau', unite: 'bidon', stock: 1.5 });
+    const refus = await appel('admin', 'DELETE', `/unites/${bidon.id}`);
+    assert.equal(refus.status, 409);
+    assert.match(refus.data.error, /1 produit utilise/);
+    // Stock à virgule : l'unité ne peut pas devenir entière.
+    assert.equal((await appel('admin', 'PUT', `/unites/${bidon.id}`, { fractionnable: false })).status, 409);
+    await appel('admin', 'POST', '/ajustements-stock', { produit_id: p.id, nouveau_stock: 2, motif: 'autre' });
+    assert.equal((await appel('admin', 'PUT', `/unites/${bidon.id}`, { fractionnable: false })).data.fractionnable, false);
+    assert.equal((await appel('admin', 'PUT', `/produits/${p.id}`, { unite: 'piece' })).status, 200);
+    assert.equal((await appel('admin', 'DELETE', `/unites/${bidon.id}`)).status, 204);
+    assert.equal((await appel('admin', 'DELETE', `/unites/${bidon.id}`)).status, 404);
+  });
+
+  test("un réglage enregistré n'efface pas les autres", async () => {
     const { data } = await appel('admin', 'PUT', '/settings', { slogan: 'Toujours frais' });
-    assert.deepEqual(data.unites, ['kg', 'piece']);
     assert.equal(data.nom_site, 'Boutique de test');
+    assert.ok(data.unites.length > 0);
   });
 });
 
@@ -281,7 +336,7 @@ describe('montants', () => {
   });
 
   test('un retour rend le prix payé, remise déduite', async () => {
-    const p = await creerProduit({ nom: 'Pagne', unite: 'metre', stock: 20 });
+    const p = await creerProduit({ nom: 'Pagne', unite: 'mètre', stock: 20 });
     const { data } = await vendre([{ produit_id: p.id, quantite: 3, prix_unitaire: 1000 }], { remise: 500, montant_paye: 2500 });
     const rendre = async (quantite) =>
       (await appel('caissier', 'POST', '/retours', { vente_id: data.vente.id, mode_remboursement: 'especes', motif: 'autre', lignes: [{ produit_id: p.id, quantite }] })).data.retour.montant_total;
@@ -496,7 +551,7 @@ describe('sécurité', () => {
   test("l'API annonce sa version et ses en-têtes de sécurité", async () => {
     const reponse = await fetch(`${API}/health`);
     // Le site refuse d'écrire si cette version est plus ancienne que la sienne.
-    assert.deepEqual(await reponse.json(), { status: 'ok', version: 2 });
+    assert.deepEqual(await reponse.json(), { status: 'ok', version: 3 });
     assert.equal(reponse.headers.get('x-powered-by'), null);
     assert.equal(reponse.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(reponse.headers.get('cache-control'), 'no-store');

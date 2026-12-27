@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { completerMagasins, magasinPour } from '../magasin.js';
-import { arrondiQuantite, formatQuantite, messageQuantite, montantLigne, quantiteValide } from '../unites.js';
+import { arrondiQuantite, formatQuantite, lireFractions, messageQuantite, montantLigne, quantiteValide } from '../unites.js';
 
 export const retoursRouter = Router();
 
@@ -79,6 +79,7 @@ retoursRouter.post('/', async (req, res) => {
         const key = lineKey(ligne.produit_id, ligne.variant_id);
         demandees.set(key, arrondiQuantite((demandees.get(key) || 0) + ligne.quantite));
       }
+      const fraction = await lireFractions(client);
       const lignesRetour = [];
       let brutCents = 0;
       for (const [key, quantite] of demandees) {
@@ -86,7 +87,7 @@ retoursRouter.post('/', async (req, res) => {
         const [produitId, variantId] = key.split('|');
         if (!v) throw httpError(400, "Un des articles retournés ne fait pas partie de cette vente.");
         const nom = v.variante ? `${v.produit_nom} (${v.variante})` : v.produit_nom;
-        if (!quantiteValide(quantite, v.unite)) throw httpError(400, `« ${nom} » : ${messageQuantite(v.unite)}`);
+        if (!quantiteValide(quantite, fraction(v.unite))) throw httpError(400, `« ${nom} » : ${messageQuantite(fraction(v.unite))}`);
         const dejaRendu = dejaRetourne.get(key) || 0;
         const restant = arrondiQuantite(v.quantite - dejaRendu);
         if (quantite > restant) {
