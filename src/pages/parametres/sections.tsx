@@ -1,14 +1,13 @@
-import React, { useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import type { AppSettings } from '../../db/db';
 import { apiDelete, apiPost, apiPut, ApiError } from '../../services/api';
-import { ChoixUnites } from '../../components/ChoixUnites';
 import { Button } from '../../components/ui/Button';
 import { CHAMP, Champ, Choix } from '../../components/ui/Champ';
 import { useDialog } from '../../components/ui/DialogProvider';
 import { Interrupteur } from '../../components/ui/Interrupteur';
+import { Bloc, PiedPage } from '../../components/ui/SousPage';
 import { playScanBeep } from '../../utils/barcode';
 import { fileToLogoDataUrl } from '../../utils/logoImage';
-import type { UniteId } from '../../utils/unites';
 
 export interface ModeleFacture {
   id: string;
@@ -29,10 +28,12 @@ const Formulaire: React.FC<{
   invalide?: boolean;
   children: React.ReactNode;
 }> = ({ donnees, onEnregistre, invalide, children }) => {
+  const id = useId();
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState('');
   return (
     <form
+      id={id}
       onSubmit={async (event) => {
         event.preventDefault();
         setErreur('');
@@ -47,9 +48,11 @@ const Formulaire: React.FC<{
       }}
       className="space-y-5"
     >
-      {children}
-      {erreur && <p role="alert" className="text-sm text-danger">{erreur}</p>}
-      <Button type="submit" size="lg" className="w-full" loading={envoi} disabled={invalide}>Enregistrer</Button>
+      <Bloc className="space-y-5">{children}</Bloc>
+      <PiedPage>
+        {erreur && <p role="alert" className="mb-3 text-sm text-danger">{erreur}</p>}
+        <Button type="submit" form={id} size="lg" className="w-full md:w-auto" loading={envoi} disabled={invalide}>Enregistrer</Button>
+      </PiedPage>
     </form>
   );
 };
@@ -70,8 +73,8 @@ export const SectionBoutique: React.FC<SectionProps & { onLogo: (logo: string) =
     </Champ>
   );
   return (
-    <div className="space-y-6">
-      <Logo url={settings.logo_url} onLogo={onLogo} />
+    <div className="space-y-5">
+      <Bloc><Logo url={settings.logo_url} onLogo={onLogo} /></Bloc>
       <Formulaire
         donnees={() => Object.fromEntries(Object.entries(v).map(([cle, valeur]) => [cle, valeur.trim()]))}
         onEnregistre={onEnregistre}
@@ -128,17 +131,6 @@ const Logo: React.FC<{ url?: string; onLogo: (logo: string) => void }> = ({ url,
         <Button type="button" variant="ghost" className="!px-2 !text-danger" onClick={() => executer(async () => { await apiDelete('/settings/logo'); return ''; })}>Retirer</Button>
       )}
     </div>
-  );
-};
-
-export const SectionUnites: React.FC<SectionProps> = ({ settings, onEnregistre }) => {
-  const [unites, setUnites] = useState<UniteId[]>(settings.unites ?? ['piece']);
-  return (
-    <Formulaire donnees={() => ({ unites })} onEnregistre={onEnregistre} invalide={unites.length === 0}>
-      <p className="text-base text-ink-muted">Coche tout ce qui correspond à ta boutique. Tu choisiras ensuite l'unité de chaque produit.</p>
-      <ChoixUnites valeur={unites} onChange={setUnites} />
-      <p className="text-sm text-ink-muted">Décocher une unité ne change rien aux produits qui l'utilisent déjà.</p>
-    </Formulaire>
   );
 };
 

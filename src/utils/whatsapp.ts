@@ -1,6 +1,6 @@
 import type { AppSettings, Vente } from '../db/db';
 import { formatCfa } from './currency';
-import { formatQuantite, montantLigne, uniteDe } from './unites';
+import { formatQuantite, montantLigne, symbole } from './unites';
 import { nomMode } from './paiements';
 import { creerRecuReglement, generateReceiptPdf, nomFichierReglement, referenceReglement, type InvoiceItem, type RecuReglementParams } from './pdfInvoice';
 
@@ -35,8 +35,8 @@ export function formatProductsList(lignes: InvoiceItem[]): string {
   return lignes
     .map((l) => {
       const varSuffix = l.variante ? ` (${l.variante})` : '';
-      const { symbole } = uniteDe(l.unite);
-      return `* ${formatQuantite(l.quantite, l.unite)} ${symbole ? 'de ' : 'x '}${l.nom}${varSuffix} : ${formatCfa(montantLigne(l.quantite, l.prix_unitaire))} (${formatCfa(l.prix_unitaire)}${symbole ? `/${symbole}` : " l'unité"})`;
+      const unite = symbole(l.unite);
+      return `* ${formatQuantite(l.quantite, l.unite)} ${unite ? 'de ' : 'x '}${l.nom}${varSuffix} : ${formatCfa(montantLigne(l.quantite, l.prix_unitaire))} (${formatCfa(l.prix_unitaire)}${unite ? `/${unite}` : " l'unité"})`;
     })
     .join('\n');
 }

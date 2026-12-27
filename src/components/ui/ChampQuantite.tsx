@@ -1,6 +1,6 @@
 import React from 'react';
 import { Minus, Plus } from 'lucide-react';
-import { arrondiQuantite, formatQuantite, parseQuantite, quantiteEnTexte, uniteDe } from '../../utils/unites';
+import { arrondiQuantite, formatQuantite, parseQuantite, quantiteEnTexte, raccourcis as raccourcisDe, seFractionne, symbole } from '../../utils/unites';
 
 interface ChampQuantiteProps {
   id?: string;
@@ -17,42 +17,47 @@ interface ChampQuantiteProps {
 
 /** Quantité : boutons − et + autour d'un champ, unité affichée dans le champ. */
 export const ChampQuantite: React.FC<ChampQuantiteProps> = ({ id, unite, valeur, onChange, max = Infinity, autoFocus, raccourcis = true }) => {
-  const u = uniteDe(unite);
+  const nom = symbole(unite);
+  // « sac de 50 kg » ne tient pas à côté du nombre : il passe dessous.
+  const dessous = nom.length > 5;
+  const propositions = raccourcis ? raccourcisDe(unite) : [];
   const actuelle = parseQuantite(valeur);
   const changer = (delta: number) => {
     const base = Number.isNaN(actuelle) ? 0 : actuelle;
     onChange(quantiteEnTexte(Math.min(max, Math.max(0, arrondiQuantite(base + delta)))));
   };
-  const bouton = 'flex h-12 w-12 shrink-0 items-center justify-center text-ink active:bg-surface-muted disabled:opacity-35';
+  const bouton = 'flex h-full w-12 shrink-0 items-center justify-center text-ink active:bg-surface-muted disabled:opacity-35';
 
   return (
     <div>
-      <div className="champ-saisie flex h-12 items-stretch overflow-hidden rounded-lg !p-0 focus-within:border-accent">
+      <div className={`champ-saisie flex ${dessous ? 'h-16' : 'h-12'} items-stretch overflow-hidden rounded-lg !p-0 focus-within:border-accent`}>
         <button type="button" onClick={() => changer(-1)} disabled={!(actuelle > 0)} aria-label="Diminuer" className={`${bouton} border-r border-line`}>
           <Minus className="h-5 w-5" />
         </button>
-        <span className="relative flex min-w-0 flex-1 items-center">
+        <span className="relative flex min-w-0 flex-1 flex-col items-center justify-center">
           <input
             id={id}
             type="text"
-            inputMode={u.decimales ? 'decimal' : 'numeric'}
+            inputMode={seFractionne(unite) ? 'decimal' : 'numeric'}
             autoComplete="off"
             data-focus-initial={autoFocus || undefined}
             value={valeur}
             onChange={(e) => onChange(e.target.value)}
             onFocus={(e) => e.target.select()}
             aria-label={id ? undefined : 'Quantité'}
-            className={`h-full w-full bg-transparent text-center text-lg font-semibold text-ink outline-none ${u.symbole ? 'px-9' : 'px-2'}`}
+            className={`w-full bg-transparent text-center text-lg font-semibold text-ink outline-none h-full ${dessous ? 'px-2 pb-5' : nom ? 'px-14' : 'px-2'}`}
           />
-          {u.symbole && <span className="pointer-events-none absolute right-3 text-base text-ink-muted">{u.symbole}</span>}
+          {nom && (
+            <span className={`pointer-events-none text-ink-muted absolute ${dessous ? 'inset-x-2 bottom-2 truncate text-center text-sm' : 'right-3 top-1/2 -translate-y-1/2 text-base'}`}>{nom}</span>
+          )}
         </span>
         <button type="button" onClick={() => changer(1)} disabled={actuelle >= max} aria-label="Augmenter" className={`${bouton} border-l border-line`}>
           <Plus className="h-5 w-5" />
         </button>
       </div>
-      {raccourcis && u.raccourcis.length > 0 && (
+      {propositions.length > 0 && (
         <div className="mt-2 grid grid-cols-4 gap-2">
-          {u.raccourcis.map((r) => (
+          {propositions.map((r) => (
             <button
               key={r.valeur}
               type="button"

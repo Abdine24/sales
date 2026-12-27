@@ -7,10 +7,10 @@ import { canAccess, firstAllowedPage } from '../../services/localAuth';
 import { signOutSupabase } from '../../services/supabaseAuth';
 import type { Personnel, AppSettings, Zone } from '../../db/db';
 import { apiGet } from '../../services/api';
+import { lireReglages } from '../../services/reglages';
 import { appliquerTheme, lireTheme, type ThemeMode } from '../../utils/theme';
 import { allerPage, ecouterPage, pageInitiale } from '../../utils/retour';
 import { ActionsPageContext } from '../ui/PageHeader';
-import { ChoixActivite } from '../ChoixActivite';
 
 interface AppLayoutProps {
   personnel: Personnel;
@@ -56,7 +56,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, personnel }) => 
   };
 
   const reloadSettings = useCallback(() => {
-    apiGet<AppSettings>('/settings')
+    lireReglages()
       .then((s) => {
         setSettings(s);
         // Lu par le bip du scanner (utils/barcode.ts), hors de React.
@@ -80,12 +80,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, personnel }) => 
     appliquerTheme(nouveau, true);
     setTheme(nouveau);
   };
-
-  // Première ouverture par l'administrateur : on lui demande ce qu'il vend (pièce, kilo, litre,
-  // mètre). Modifiable ensuite à tout moment dans Paramètres.
-  if (settings && !settings.unites && personnel.role === 'admin') {
-    return <ChoixActivite boutique={settings.nom_site === 'iVente Pro' ? undefined : settings.nom_site} onTermine={setSettings} />;
-  }
 
   return (
     // 100dvh et non 100vh : la hauteur suit la barre d'adresse rétractable du navigateur.

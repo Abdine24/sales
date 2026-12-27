@@ -3,7 +3,7 @@ import { Plus, X } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { CHAMP, Champ } from '../../components/ui/Champ';
 import { useDialog } from '../../components/ui/DialogProvider';
-import { formatQuantite, parseQuantite, uniteDe } from '../../utils/unites';
+import { formatQuantite, parseQuantite, seFractionne, symbole } from '../../utils/unites';
 import { ajouterValeur, modelesPerdus, nomModele, nouvelleCaracteristique, retirerValeur, type Caracteristique, type Edition, type Modele } from './modeles';
 
 interface EditeurModelesProps {
@@ -19,7 +19,7 @@ const enStock = (m: Modele) => (m.enBase ? m.enBase.stock : parseQuantite(m.stoc
 export const EditeurModeles: React.FC<EditeurModelesProps> = ({ edition, onChange, unite, stockDepart }) => {
   const { confirm } = useDialog();
   const { caracteristiques, modeles } = edition;
-  const { decimales, symbole } = uniteDe(unite);
+  const decimales = seFractionne(unite);
 
   // Un modèle déjà enregistré qui a du stock ne disparaît pas sans prévenir.
   const accepterPerte = async (perdus: Modele[]) => {
@@ -101,7 +101,7 @@ export const EditeurModeles: React.FC<EditeurModelesProps> = ({ edition, onChang
                         autoComplete="off"
                         value={m.stock}
                         onChange={(e) => modifierModele(m.id, { stock: e.target.value })}
-                        placeholder={symbole ? `Stock (${symbole})` : 'Stock'}
+                        placeholder={symbole(unite) ? `Stock (${unite})` : 'Stock'}
                         aria-label={`Stock de ${nom}`}
                         className={CHAMP}
                       />

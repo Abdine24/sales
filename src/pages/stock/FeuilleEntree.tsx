@@ -8,7 +8,7 @@ import { ChampQuantite } from '../../components/ui/ChampQuantite';
 import { Modal } from '../../components/ui/Modal';
 import { parseAmount } from '../../utils/currency';
 import { aDesVariantes, nomVariante } from '../../utils/produits';
-import { arrondiQuantite, erreurQuantite, formatQuantite, montantLigne, parseQuantite } from '../../utils/unites';
+import { arrondiQuantite, erreurQuantite, formatQuantite, libellePrix, montantLigne, parseQuantite } from '../../utils/unites';
 import { ChoixModele } from './ChoixModele';
 
 interface FeuilleEntreeProps {
@@ -79,7 +79,7 @@ const Formulaire: React.FC<Omit<FeuilleEntreeProps, 'isOpen' | 'produit'> & { pr
         fournisseur_nom: fournisseurs.find((f) => f.id === Number(fournisseur))?.nom ?? null,
         zone_id: produit.zone_id ?? activeZoneId,
       });
-      await onEnregistre(`${formatQuantite(q, produit.unite)} ${q > 1 ? 'ajoutés' : 'ajouté'} à ${produit.nom}.`);
+      await onEnregistre(`${produit.nom} : ${formatQuantite(q, produit.unite)} de plus en stock.`);
     } catch (err) {
       setErreur(err instanceof ApiError ? err.message : "L'entrée n'a pas pu être enregistrée.");
     } finally {
@@ -98,8 +98,8 @@ const Formulaire: React.FC<Omit<FeuilleEntreeProps, 'isOpen' | 'produit'> & { pr
       >
         {(id) => <ChampQuantite id={id} unite={produit.unite} valeur={quantite} onChange={majQuantite} autoFocus raccourcis={false} />}
       </Champ>
-      <div className="grid grid-cols-2 gap-3">
-        <Champ label={{ piece: "Prix d'achat", kg: 'Achat du kilo', litre: 'Achat du litre', metre: 'Achat du mètre' }[produit.unite ?? 'piece']}>
+      <div className="grid grid-cols-2 items-end gap-3">
+        <Champ label={libellePrix(produit.unite)}>
           {(id) => <ChampMontant id={id} valeur={unitaire} onChange={majUnitaire} />}
         </Champ>
         <Champ label="Total payé">

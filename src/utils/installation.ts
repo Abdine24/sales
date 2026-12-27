@@ -15,6 +15,12 @@ interface EvenementInstallation extends Event {
  *  ouvert dans WhatsApp, Facebook… où l'installation est impossible ; null : rien à proposer. */
 export type ModeInstallation = 'direct' | 'ios' | 'menu' | 'ouvrir' | null;
 
+// L'espace propriétaire s'installe à part : son icône ouvre /proprietaire, pas une boutique.
+if (window.location.pathname === '/proprietaire') {
+  document.querySelector('link[rel="manifest"]')?.setAttribute('href', '/proprietaire.webmanifest');
+  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', 'iVente Admin');
+}
+
 let evenement: EvenementInstallation | null = null;
 let installee = false;
 const abonnes = new Set<() => void>();

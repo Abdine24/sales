@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { completerMagasins, magasinPour } from '../magasin.js';
-import { arrondiQuantite, formatQuantite, messageQuantite, montantLigne, quantiteValide } from '../unites.js';
+import { arrondiQuantite, formatQuantite, lireFractions, messageQuantite, montantLigne, quantiteValide } from '../unites.js';
 
 export const ventesRouter = Router();
 
@@ -100,6 +100,7 @@ ventesRouter.post('/', async (req, res) => {
       //    Les quantités sont cumulées par produit/variante : deux lignes du même article
       //    étaient chacune comparées au stock de départ, ce qui permettait de survendre.
       const produitsFrais = new Map();
+      const fraction = await lireFractions(client);
       const demandes = new Map(); // "produitId|variantId" -> quantité totale demandée
       for (const ligne of lignes) {
         if (!produitsFrais.has(ligne.produit_id)) {
@@ -108,8 +109,8 @@ ventesRouter.post('/', async (req, res) => {
           produitsFrais.set(ligne.produit_id, rows[0]);
         }
         const produit = produitsFrais.get(ligne.produit_id);
-        if (!quantiteValide(ligne.quantite, produit.unite)) {
-          throw badRequest(`« ${produit.nom} » : ${messageQuantite(produit.unite)}`);
+        if (!quantiteValide(ligne.quantite, fraction(produit.unite))) {
+          throw badRequest(`« ${produit.nom} » : ${messageQuantite(fraction(produit.unite))}`);
         }
         // Sans variante précisée, seul le stock total serait diminué : celui des variantes
         // resterait inchangé et le total faux dès la vente suivante.

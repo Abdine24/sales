@@ -3,6 +3,7 @@ import { ChevronRight, Menu } from 'lucide-react';
 import type { PersonnelRole } from '../../db/db';
 import { canAccess } from '../../services/localAuth';
 import { Modal } from '../ui/Modal';
+import { BarreOnglets, OngletBas } from './BarreOnglets';
 import { BOTTOM_NAV_ORDER, type NavPage } from './navItems';
 
 /** Nombre d'onglets visibles avant de basculer le reste dans la feuille « Plus ». */
@@ -32,10 +33,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentPage, onNavigate, r
     setMoreOpen(false);
   }, [currentPage]);
 
-  const onglet = (actif: boolean) =>
-    `flex flex-1 min-w-0 h-14 flex-col items-center justify-center gap-0.5 active:opacity-60 ${actif ? 'text-accent-ink' : 'text-ink-muted'}`;
-  const libelle = (actif: boolean) => `max-w-full truncate text-[11px] leading-4 ${actif ? 'font-semibold' : 'font-medium'}`;
-
   return (
     <>
       <Modal isOpen={moreOpen} onClose={() => setMoreOpen(false)} title="Plus" maxWidth="sm">
@@ -64,26 +61,19 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentPage, onNavigate, r
         </div>
       </Modal>
 
-      <nav aria-label="Navigation principale" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface safe-bottom md:hidden">
-        <div className="flex">
-          {tabs.map((item) => {
-            const Icon = item.icon;
-            const actif = currentPage === item.id;
-            return (
-              <button key={item.id} type="button" onClick={() => onNavigate(item.id)} aria-current={actif ? 'page' : undefined} className={onglet(actif)}>
-                <Icon className={`h-6 w-6 ${actif ? 'stroke-[2.25]' : 'stroke-[1.75]'}`} />
-                <span className={libelle(actif)}>{item.short}</span>
-              </button>
-            );
-          })}
-          {needsMore && (
-            <button type="button" onClick={() => setMoreOpen(true)} aria-expanded={moreOpen} className={onglet(currentInOverflow)}>
-              <Menu className={`h-6 w-6 ${currentInOverflow ? 'stroke-[2.25]' : 'stroke-[1.75]'}`} />
-              <span className={libelle(currentInOverflow)}>Plus</span>
-            </button>
-          )}
-        </div>
-      </nav>
+      <BarreOnglets>
+        {tabs.map((item) => (
+          <OngletBas
+            key={item.id}
+            icone={item.icon}
+            libelle={item.short}
+            actif={currentPage === item.id}
+            aria-current={currentPage === item.id ? 'page' : undefined}
+            onClick={() => onNavigate(item.id)}
+          />
+        ))}
+        {needsMore && <OngletBas icone={Menu} libelle="Plus" actif={currentInOverflow} aria-expanded={moreOpen} onClick={() => setMoreOpen(true)} />}
+      </BarreOnglets>
     </>
   );
 };

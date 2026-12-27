@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
+import { Plus } from 'lucide-react';
 import type { Personnel, Produit, Zone } from '../../db/db';
 import { apiDelete, apiGet, apiPost, apiPut, ApiError } from '../../services/api';
 import { Button } from '../../components/ui/Button';
 import { CHAMP, Champ } from '../../components/ui/Champ';
 import { useDialog } from '../../components/ui/DialogProvider';
+import { Ligne, Liste } from '../../components/ui/Liste';
+import { Modal } from '../../components/ui/Modal';
+import { useDernier } from '../../hooks/useDernier';
 import { sansAccents } from '../../utils/produits';
 
 // Le serveur attend un code court et unique : il se déduit du nom, l'utilisateur ne le voit pas.
@@ -54,36 +58,32 @@ export const SectionMagasins: React.FC<{ zones: Zone[]; onChange: () => Promise<
     });
   };
 
-  if (edition) {
-    return (
-      <form onSubmit={enregistrer} className="space-y-5">
-        <Champ label="Nom du magasin" erreur={erreur || null}>
-          {(id) => <input id={id} required autoFocus autoComplete="off" value={edition.nom} onChange={(e) => setEdition({ ...edition, nom: e.target.value })} className={CHAMP} />}
-        </Champ>
-        <div className="flex gap-3 [&>button]:flex-1">
-          <Button type="button" size="lg" variant="secondary" onClick={() => { setErreur(''); setEdition(null); }}>Annuler</Button>
-          <Button type="submit" size="lg" loading={envoi}>Enregistrer</Button>
-        </div>
-        {edition.zone && <Button type="button" variant="secondary" className="w-full !text-danger" disabled={envoi} onClick={() => supprimer(edition.zone!)}>Supprimer ce magasin</Button>}
-      </form>
-    );
-  }
+  const affichee = useDernier(edition);
   return (
-    <div className="space-y-5">
-      <p className="text-base text-ink-muted">
-        {zones.length > 0 ? 'Chaque magasin a ses produits, son équipe et ses ventes.' : "Tu as un seul magasin ? Il n'y a rien à faire ici. Sinon, ajoute-les pour séparer les stocks et les ventes."}
+    <div className="space-y-6">
+      <p className="text-base text-ink-muted md:text-sm">
+        {zones.length > 1 ? 'Chaque magasin a ses produits, son équipe et ses ventes.' : "Tu as un seul magasin ? Il n'y a rien à faire ici. Sinon, ajoute-les pour séparer les stocks et les ventes."}
       </p>
-      {zones.length > 0 && (
-        <ul className="divide-y divide-line border-y border-line">
-          {zones.map((z) => (
-            <li key={z.id} className="flex min-h-14 items-center justify-between gap-3">
-              <span className="min-w-0 break-words text-base font-medium text-ink md:text-sm">{z.nom}</span>
-              <Button variant="ghost" size="sm" aria-label={`Modifier ${z.nom}`} onClick={() => setEdition({ zone: z, nom: z.nom })}>Modifier</Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <Button size="lg" className="w-full" onClick={() => setEdition({ zone: null, nom: '' })}>Ajouter un magasin</Button>
+      <Liste>
+        {zones.map((z) => <Ligne key={z.id} titre={z.nom} onClick={() => setEdition({ zone: z, nom: z.nom })} />)}
+        <li>
+          <button type="button" onClick={() => setEdition({ zone: null, nom: '' })} className="flex min-h-14 w-full items-center gap-3 px-4 text-left text-base font-medium text-accent-ink active:bg-surface-muted md:text-sm">
+            <Plus className="h-5 w-5" /> Ajouter un magasin
+          </button>
+        </li>
+      </Liste>
+
+      <Modal isOpen={edition !== null} onClose={() => { setErreur(''); setEdition(null); }} title={affichee?.zone ? 'Modifier le magasin' : 'Nouveau magasin'} maxWidth="sm">
+        {affichee && (
+          <form onSubmit={enregistrer} className="space-y-5">
+            <Champ label="Nom du magasin" erreur={erreur || null}>
+              {(id) => <input id={id} required data-focus-initial={!affichee.zone || undefined} autoComplete="off" value={affichee.nom} onChange={(e) => setEdition({ ...affichee, nom: e.target.value })} className={CHAMP} />}
+            </Champ>
+            <Button type="submit" size="lg" className="w-full" loading={envoi}>Enregistrer</Button>
+            {affichee.zone && <Button type="button" variant="secondary" className="w-full !text-danger" disabled={envoi} onClick={() => supprimer(affichee.zone!)}>Supprimer ce magasin</Button>}
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };

@@ -20,7 +20,9 @@ const Icone: React.FC<{ icon: React.ElementType }> = ({ icon: I }) => (
  * Proposition d'installer l'application. Le navigateur sait le faire d'un toucher (Android,
  * ordinateur) ; sur iPhone, où c'est impossible, on montre les deux gestes à faire.
  */
-export const MarcheInstallation: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
+export const MarcheInstallation: React.FC<{ isOpen: boolean; onClose: () => void; texte?: string }> = ({
+  isOpen, onClose, texte = 'Ouvre ta boutique depuis une icône sur ton écran, en plein écran, sans retaper le lien.',
+}) => {
   const mode = useModeInstallation();
   const [copie, setCopie] = useState(false);
 
@@ -38,9 +40,7 @@ export const MarcheInstallation: React.FC<{ isOpen: boolean; onClose: () => void
       <div className="space-y-5">
         <div className="flex items-center gap-4">
           <img src="pwa-192x192.png" alt="" className="h-14 w-14 shrink-0 rounded-xl" />
-          <p className="text-base text-ink-muted">
-            Ouvre ta boutique depuis une icône sur ton écran, en plein écran, sans retaper le lien.
-          </p>
+          <p className="text-base text-ink-muted">{texte}</p>
         </div>
 
         {mode === 'ios' && (

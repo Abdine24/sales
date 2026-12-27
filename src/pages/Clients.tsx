@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import type { AppSettings, Client, LigneVente, Reglement, Retour, Vente } from '../db/db';
 import { apiGet, ApiError } from '../services/api';
+import { lireReglages } from '../services/reglages';
 import { useDernier } from '../hooks/useDernier';
 import { Button } from '../components/ui/Button';
 import { DateRangePicker } from '../components/ui/DateRangePicker';
@@ -50,7 +51,7 @@ export const Clients: React.FC<{ activeZoneId: number | null }> = ({ activeZoneI
         apiGet<LigneVente[]>('/ventes/lignes/all'),
         apiGet<Retour[]>('/retours'),
         apiGet<Reglement[]>('/reglements'),
-        apiGet<AppSettings>('/settings'),
+        lireReglages(),
       ]);
       setClients([...c].sort((x, y) => x.nom.localeCompare(y.nom, 'fr')));
       setVentes(v);

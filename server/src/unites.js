@@ -1,46 +1,64 @@
-// Unités de vente. Une boutique vend à la pièce, au poids, au litre ou au mètre — souvent un
-// mélange : l'unité est donc portée par chaque PRODUIT (produits.unite), et recopiée sur chaque
-// ligne de vente, d'achat et d'ajustement pour que l'historique reste juste même si le produit
-// change d'unité plus tard. settings.unites ne garde que les unités proposées par la boutique
-// dans ses formulaires.
+// Unités de vente. L'administrateur les saisit dans Paramètres (table unites) : « kg », « m² »,
+// « carton »… et les associe à ses produits. L'unité d'un produit est le NOM de l'unité
+// (produits.unite), recopié sur chaque ligne de vente, d'achat et d'ajustement : l'historique reste
+// juste même si l'unité est renommée ou retirée plus tard.
 //
-// Copie côté client : src/utils/unites.ts (garder les deux listes identiques).
-export const UNITES = {
-  piece: { symbole: '', decimales: 0 },
-  kg: { symbole: 'kg', decimales: 3 },
-  litre: { symbole: 'L', decimales: 3 },
-  metre: { symbole: 'm', decimales: 2 },
-};
+// PIECE est l'unité par défaut, toujours disponible : un produit compté un par un, dont la
+// quantité s'écrit sans rien derrière. Elle n'est pas dans la table.
+//
+// Copie côté client : src/utils/unites.ts.
+export const PIECE = 'piece';
 
-export const UNITE_PAR_DEFAUT = 'piece';
+const DECIMALES = 3; // colonnes numeric(14,3)
+const QUANTITE_MAX = 99_999_999;
 
-const QUANTITE_MAX = 99_999_999; // colonnes numeric(14,3)
+export const uniteExiste = async (client, unite) =>
+  unite === PIECE ||
+  (typeof unite === 'string' && (await client.query('select 1 from unites where nom=$1', [unite])).rows.length > 0);
 
-export const estUnite = (unite) => typeof unite === 'string' && Object.hasOwn(UNITES, unite);
+// Renvoie une fonction (unite) => vrai si on peut en vendre une partie (1,5 kg), faux si la quantité
+// est toujours entière (3 cartons). Une unité renommée ou retirée depuis reste sans contrainte :
+// un retour sur une ancienne vente doit toujours passer.
+export async function lireFractions(client) {
+  const { rows } = await client.query('select nom from unites where not fractionnable');
+  const entieres = new Set([PIECE, ...rows.map((u) => u.nom)]);
+  return (unite) => !entieres.has(unite);
+}
 
 // Toute quantité calculée (stock restant, cumul, écart) repasse ici : 0,1 + 0,2 donne
 // 0,30000000000000004 en JavaScript, ce qui bloquerait la vente des derniers 0,3 kg.
 export const arrondiQuantite = (quantite) => Math.round(Number(quantite) * 1000) / 1000;
 
-// Vrai si `quantite` est un nombre acceptable pour l'unité : entier à la pièce, au plus 3
-// décimales en kg et en litre, 2 en mètre. `zero` autorise 0 (un stock, jamais une vente).
-export function quantiteValide(quantite, unite, { zero = false } = {}) {
+// Vrai si `quantite` est acceptable : entière, ou au plus 3 décimales si l'unité se fractionne.
+// `zero` autorise 0 (un stock, jamais une vente).
+export function quantiteValide(quantite, fraction, { zero = false } = {}) {
   if (typeof quantite !== 'number' || !Number.isFinite(quantite)) return false;
   if (quantite < 0 || quantite > QUANTITE_MAX || (quantite === 0 && !zero)) return false;
-  const facteur = 10 ** UNITES[unite].decimales;
+  const facteur = fraction ? 10 ** DECIMALES : 1;
   return Math.abs(quantite * facteur - Math.round(quantite * facteur)) < 1e-6;
 }
 
-export const messageQuantite = (unite) =>
-  UNITES[unite].decimales === 0
-    ? 'la quantité doit être un nombre entier supérieur à 0.'
-    : `la quantité doit être un nombre supérieur à 0, avec ${UNITES[unite].decimales} chiffres après la virgule au maximum.`;
+export const messageQuantite = (fraction) =>
+  fraction
+    ? `la quantité doit être un nombre supérieur à 0, avec ${DECIMALES} chiffres après la virgule au maximum.`
+    : 'la quantité doit être un nombre entier supérieur à 0.';
 
-// « 1,5 kg », « 3 » : la pièce s'écrit sans symbole.
+// « 2 cartons », « 3 sacs de 50 kg », mais « 5 kg », « 12 m² » : une abréviation (sans voyelle, ou
+// avec un chiffre) ne prend pas de s. Même règle dans src/utils/unites.ts.
+const ABREVIATION = /^(?:[^aeiouyàâäéèêëîïôöùûü]+|.*[\d²³./].*|ha|doz|pce)$/i;
+function pluriel(nom) {
+  const [tete, ...suite] = nom.split(/( de | d'| d’| à | en )/);
+  const mots = tete.split(' ').map((mot) => {
+    if (ABREVIATION.test(mot) || /[sxz]$/i.test(mot)) return mot;
+    return /(?:[ey]au|eu)$/i.test(mot) ? `${mot}x` : `${mot}s`;
+  });
+  return mots.join(' ') + suite.join('');
+}
+
 export function formatQuantite(quantite, unite) {
-  const { symbole } = UNITES[unite] || UNITES[UNITE_PAR_DEFAUT];
-  const nombre = arrondiQuantite(quantite || 0).toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-  return symbole ? `${nombre} ${symbole}` : nombre;
+  const valeur = arrondiQuantite(quantite || 0);
+  const nombre = valeur.toLocaleString('fr-FR', { maximumFractionDigits: DECIMALES });
+  return !unite || unite === PIECE ? nombre : `${nombre}\u00a0${Math.abs(valeur) >= 2 ? pluriel(unite) : unite}`;
 }
 
 // Montant d'une ligne, arrondi au franc : le franc CFA n'a pas de centimes. Sans cet arrondi,

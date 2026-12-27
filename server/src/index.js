@@ -11,6 +11,7 @@ import { boutiquesRouter } from './routes/boutiques.js';
 import { produitsRouter } from './routes/produits.js';
 import { licencesRouter } from './routes/licences.js';
 import { categoriesRouter } from './routes/categories.js';
+import { unitesRouter } from './routes/unites.js';
 import { zonesRouter } from './routes/zones.js';
 import { fournisseursRouter } from './routes/fournisseurs.js';
 import { clientsRouter } from './routes/clients.js';
@@ -60,7 +61,7 @@ app.use(express.json({ limit: '5mb' }));
 app.get('/health', async (_req, res) => {
   try {
     await controlPlanePool.query('select 1');
-    res.json({ status: 'ok', version: 2 });
+    res.json({ status: 'ok', version: 3 });
   } catch (err) {
     res.status(503).json({ status: 'db_unreachable' });
   }
@@ -106,6 +107,7 @@ const creationPrincipal = async (req) =>
 
 app.use('/produits', ...auth, access({ read: ALL, write: STAFF, licence: true }), produitsRouter);
 app.use('/categories', ...auth, access({ read: ALL, write: ADMIN, licence: true }), categoriesRouter);
+app.use('/unites', ...auth, access({ read: ALL, write: ADMIN, licence: true }), unitesRouter);
 app.use('/zones', ...auth, access({ read: ALL, write: ADMIN, licence: true }), zonesRouter);
 app.use('/fournisseurs', ...auth, access({ read: ALL, write: ADMIN, licence: true }), fournisseursRouter);
 app.use('/clients', ...auth, access({ read: ALL, write: ALL, licence: true }), clientsRouter);

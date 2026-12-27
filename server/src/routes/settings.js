@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { estUnite } from '../unites.js';
+import { listeUnites } from './unites.js';
 
 export const settingsRouter = Router();
 
@@ -10,25 +10,22 @@ const COLUMNS = [
   'print_format_default', 'ticket_show_logo', 'ticket_show_vendeur', 'ticket_show_adresse',
   'ticket_show_ifu', 'ticket_show_qrcode', 'ticket_footer_message', 'sound_enabled',
   'whatsapp_enabled', 'whatsapp_custom_message', 'whatsapp_auto_open',
-  'receipt_template_id', 'afficher_remise', 'unites',
+  'receipt_template_id', 'afficher_remise',
 ];
 
 // Lignes de la table settings telles qu'envoyées au navigateur : sans l'image du logo
 // (logo_data), servie à part par /logo/:slug, et avec le prix toujours saisi à la vente — les
-// versions du site encore en cache sur un téléphone lisent ce réglage, retiré depuis.
-const pourClient = ({ logo_data, logo_mime, ...settings }) => ({ ...settings, saisie_prix_a_la_vente: true });
-
-// Unités proposées dans les formulaires de la boutique (voir unites.js). null tant que
-// l'administrateur n'a pas répondu à la question posée à sa première ouverture.
-function lireUnites(unites) {
-  const valides = Array.isArray(unites) ? [...new Set(unites)].filter(estUnite) : [];
-  if (valides.length === 0) throw Object.assign(new Error('Choisis au moins une unité de vente.'), { status: 400 });
-  return JSON.stringify(valides);
-}
+// versions du site encore en cache sur un téléphone lisent ce réglage, retiré depuis. Les unités
+// de la boutique sont jointes : presque chaque écran affiche des quantités.
+const pourClient = async (req, { logo_data, logo_mime, ...settings }) => ({
+  ...settings,
+  saisie_prix_a_la_vente: true,
+  unites: await listeUnites(req.tenantPool),
+});
 
 settingsRouter.get('/', async (req, res) => {
   const { rows } = await req.tenantPool.query("select * from settings where id='principale'");
-  res.json(pourClient(rows[0] || { id: 'principale', nom_site: 'iVente Pro' }));
+  res.json(await pourClient(req, rows[0] || { id: 'principale', nom_site: 'iVente Pro' }));
 });
 
 // Dépôt du logo depuis Réglages : image déjà réduite côté navigateur, envoyée en data URL.
@@ -68,12 +65,11 @@ settingsRouter.put('/', async (req, res) => {
   const body = req.body || {};
   const colonnes = COLUMNS.filter((c) => body[c] !== undefined);
   if (colonnes.length === 0) return res.status(400).json({ error: 'Aucun réglage à enregistrer.' });
-  const valeurs = colonnes.map((c) => (c === 'unites' ? lireUnites(body.unites) : body[c]));
   const { rows } = await req.tenantPool.query(
     `insert into settings (id,${colonnes.join(',')}) values ('principale',${colonnes.map((_, i) => `$${i + 1}`).join(',')})
      on conflict (id) do update set ${colonnes.map((c) => `${c}=excluded.${c}`).join(',')}
      returning *`,
-    valeurs
+    colonnes.map((c) => body[c])
   );
-  res.json(pourClient(rows[0]));
+  res.json(await pourClient(req, rows[0]));
 });

@@ -3,7 +3,7 @@ import { Trash2 } from 'lucide-react';
 import type { Produit, PanierLigne, VarianteProduit } from '../../db/db';
 import { formatCfa, parseAmount } from '../../utils/currency';
 import { aDesVariantes, nomVariante } from '../../utils/produits';
-import { erreurQuantite, formatQuantite, montantLigne, parseQuantite, quantiteEnTexte, uniteDe } from '../../utils/unites';
+import { erreurQuantite, formatQuantite, montantLigne, parseQuantite, quantiteEnTexte, seFractionne, libellePrix } from '../../utils/unites';
 import { Button } from '../ui/Button';
 import { Champ } from '../ui/Champ';
 import { ChampQuantite } from '../ui/ChampQuantite';
@@ -34,7 +34,7 @@ export const FeuilleArticle: React.FC<FeuilleArticleProps> = ({ produit, onClose
 const Formulaire: React.FC<Omit<FeuilleArticleProps, 'produit'> & { produit: Produit }> = ({
   produit, variantId, panier, onValider, onRetirer,
 }) => {
-  const unite = uniteDe(produit.unite);
+  const fraction = seFractionne(produit.unite);
   const variantes = aDesVariantes(produit) ? produit.variantes_detaillees! : null;
   const attributs = (variantes && produit.attributs?.filter((a) => a.valeurs?.length)) || [];
 
@@ -52,7 +52,7 @@ const Formulaire: React.FC<Omit<FeuilleArticleProps, 'produit'> & { produit: Pro
   }, [variantes, attributs, choix, idDirect]);
 
   const existante = panier.find((l) => l.produit.id === produit.id && (l.variant_id ?? undefined) === variante?.id);
-  const [quantite, setQuantite] = useState(() => (existante ? quantiteEnTexte(existante.quantite) : unite.decimales ? '' : '1'));
+  const [quantite, setQuantite] = useState(() => (existante ? quantiteEnTexte(existante.quantite) : fraction ? '' : '1'));
   const [prix, setPrix] = useState(() => (existante?.prix_unitaire ? String(existante.prix_unitaire) : ''));
   const [tente, setTente] = useState(false);
 
@@ -118,10 +118,10 @@ const Formulaire: React.FC<Omit<FeuilleArticleProps, 'produit'> & { produit: Pro
       {indisponible && <p role="alert" className="text-sm text-danger">Ce modèle n'existe pas dans le stock.</p>}
 
       <Champ label="Quantité" aide={`${formatQuantite(stock, produit.unite)} en stock`} erreur={tente || q > stock ? erreurQ : null}>
-        {(id) => <ChampQuantite id={id} unite={produit.unite} valeur={quantite} onChange={setQuantite} max={stock} autoFocus={unite.decimales > 0 && !existante} />}
+        {(id) => <ChampQuantite id={id} unite={produit.unite} valeur={quantite} onChange={setQuantite} max={stock} autoFocus={fraction && !existante} />}
       </Champ>
 
-      <Champ label={unite.prix} erreur={tente ? erreurP : null}>
+      <Champ label={libellePrix(produit.unite)} erreur={tente ? erreurP : null}>
         {(id) => (
           <>
             <span className="relative block">
@@ -131,7 +131,7 @@ const Formulaire: React.FC<Omit<FeuilleArticleProps, 'produit'> & { produit: Pro
                 inputMode="numeric"
                 autoComplete="off"
                 enterKeyHint="done"
-                data-focus-initial={unite.decimales === 0 || Boolean(existante) || undefined}
+                data-focus-initial={!fraction || Boolean(existante) || undefined}
                 value={prix}
                 onChange={(e) => setPrix(e.target.value)}
                 onFocus={(e) => e.target.select()}

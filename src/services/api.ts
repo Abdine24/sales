@@ -83,7 +83,7 @@ async function getAccessToken(): Promise<string> {
 // sont pas mis en ligne au même moment. Une API plus ancienne remplace une fiche entière là où le
 // site n'envoie que le champ modifié : elle effacerait le reste. Rien n'est donc écrit tant qu'elle
 // n'est pas à jour.
-const VERSION_API = 2;
+const VERSION_API = 3;
 let serveurAJour = false;
 
 async function exigerServeurAJour() {

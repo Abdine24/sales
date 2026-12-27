@@ -216,8 +216,7 @@ create table if not exists settings (
   saisie_prix_a_la_vente boolean default true,
   afficher_remise boolean default true,
   logo_data bytea,
-  logo_mime text,
-  unites jsonb
+  logo_mime text
 );
 
 create table if not exists licence (
@@ -234,7 +233,6 @@ alter table settings add column if not exists saisie_prix_a_la_vente boolean def
 alter table settings add column if not exists afficher_remise boolean default true;
 alter table settings add column if not exists logo_data bytea;
 alter table settings add column if not exists logo_mime text;
-alter table settings add column if not exists unites jsonb;
 
 -- Unités de vente (pièce, kg, litre, mètre — voir unites.js). Les quantités, entières à
 -- l'origine, passent en numeric pour vendre 1,5 kg ou 2,40 m. Les produits existants restent à la
@@ -260,6 +258,36 @@ alter table produits add column if not exists unite text not null default 'piece
 alter table lignes_vente add column if not exists unite text not null default 'piece';
 alter table achats_stock add column if not exists unite text not null default 'piece';
 alter table ajustements_stock add column if not exists unite text not null default 'piece';
+
+-- Unités saisies par l'administrateur dans Paramètres (voir unites.js). Un produit retient le nom
+-- de son unité. La toute première version proposait une liste fixe, rangée dans settings.unites :
+-- le bloc ci-dessous la reprend une fois, puis retire cette colonne.
+create table if not exists unites (
+  id serial primary key,
+  nom text not null,
+  fractionnable boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists idx_unites_nom on unites (lower(nom));
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = current_schema() and table_name = 'settings' and column_name = 'unites') then
+    execute $reprise$
+      insert into unites (nom)
+      select distinct case u when 'metre' then 'mètre' else u end
+      from (select jsonb_array_elements_text(case when jsonb_typeof(unites) = 'array' then unites else '[]' end) as u from settings
+            union select unite from produits) anciennes
+      where u in ('kg', 'litre', 'metre')
+      on conflict do nothing
+    $reprise$;
+    update produits set unite = 'mètre' where unite = 'metre';
+    update lignes_vente set unite = 'mètre' where unite = 'metre';
+    update achats_stock set unite = 'mètre' where unite = 'metre';
+    update ajustements_stock set unite = 'mètre' where unite = 'metre';
+    alter table settings drop column unites;
+  end if;
+end $$;
 
 -- Notifications in-app (cloche dans la navbar). target_role='admin' = diffusée à tous les
 -- admins ; lue par n'importe lequel d'entre eux la marque lue pour tous (équipes admin
