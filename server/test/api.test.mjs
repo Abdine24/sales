@@ -304,6 +304,25 @@ describe('unités de vente', () => {
     assert.equal((await appel('admin', 'DELETE', `/unites/${bidon.id}`)).status, 404);
   });
 
+  test("associer des produits à une unité en une fois, tout ou rien", async () => {
+    const { data: boite } = await appel('admin', 'POST', '/unites', { nom: 'boîte', fractionnable: false });
+    const [a, b, demi] = await Promise.all([
+      creerProduit({ nom: 'Craie', stock: 4 }), creerProduit({ nom: 'Agrafes', stock: 5 }), creerProduit({ nom: 'Colle', unite: 'kg', stock: 2.5 }),
+    ]);
+    const unites = async () => (await Promise.all([a, b, demi].map((p) => lireProduit(p.id)))).map((p) => p.unite);
+    const associer = (corps, qui = 'admin') => appel(qui, 'PUT', `/unites/${boite.id}/produits`, corps);
+    assert.equal((await associer({ ajouter: [a.id, b.id] })).data.produits, 2);
+    const refus = await associer({ ajouter: [demi.id], retirer: [a.id] });
+    assert.equal(refus.status, 409);
+    assert.match(refus.data.error, /Colle/);
+    assert.deepEqual(await unites(), ['boîte', 'boîte', 'kg']);
+    // Retirer un produit qui a changé d'unité entre-temps ne le touche pas.
+    assert.equal((await associer({ retirer: [a.id, demi.id] })).data.produits, 1);
+    assert.deepEqual(await unites(), ['piece', 'boîte', 'kg']);
+    assert.equal((await associer({ ajouter: [a.id] }, 'gerant')).status, 403);
+    assert.equal((await associer({ ajouter: ['1; drop table produits'] })).status, 400);
+  });
+
   test("un réglage enregistré n'efface pas les autres", async () => {
     const { data } = await appel('admin', 'PUT', '/settings', { slogan: 'Toujours frais' });
     assert.equal(data.nom_site, 'Boutique de test');

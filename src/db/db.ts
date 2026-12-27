@@ -3,7 +3,7 @@
 // locale. Ce fichier ne contient plus que des types, aucun code d'exécution : Dexie a été
 // retiré du projet une fois toutes les pages migrées vers l'API.
 
-import type { UniteId } from '../utils/unites';
+import type { UniteVente } from '../utils/unites';
 
 export interface AttributProduit {
   nom: string; // Ex: "Couleur", "Modèle", "Capacité"
@@ -23,7 +23,7 @@ export interface VarianteProduit {
 export interface Produit {
   id?: number;
   nom: string;
-  unite?: UniteId; // À la pièce par défaut
+  unite?: string; // À la pièce par défaut
   is_variable?: boolean; // false = produit simple, true = produit variable
   prix: number; // Dernier prix pratiqué (0 si jamais vendu) : le prix se saisit à la vente
   cout_achat_unitaire?: number;
@@ -85,8 +85,8 @@ export interface AppSettings {
   // Modèle de facture/reçu PDF choisi
   receipt_template_id?: string | null;
 
-  // Unités de vente proposées par la boutique. null : l'administrateur n'a pas encore répondu.
-  unites?: UniteId[] | null;
+  // Unités de vente saisies par l'administrateur, en plus de la pièce (jamais envoyées ici : /unites).
+  unites?: UniteVente[] | null;
 
   // Champ « Remise » affiché à l'encaissement (absent/null = affiché, comportement historique)
   afficher_remise?: boolean | null;
@@ -166,7 +166,7 @@ export interface LigneVente {
   produit_nom: string;
   variante?: string;
   quantite: number;
-  unite?: UniteId;
+  unite?: string;
   prix_unitaire: number;
   cout_unitaire?: number;
 }
@@ -181,7 +181,7 @@ export interface AchatStock {
   variant_id?: string;
   variante?: string;
   quantite: number;
-  unite?: UniteId;
+  unite?: string;
   cout_total: number;
   cout_unitaire?: number;
   zone_id?: number | null;
@@ -196,7 +196,7 @@ export interface AjustementStock {
   produit_nom: string;
   variant_id?: string;
   variante?: string;
-  unite?: UniteId;
+  unite?: string;
   ancien_stock: number;
   nouveau_stock: number;
   delta: number;
@@ -232,7 +232,7 @@ export interface RetourLigne {
   produit_nom: string;
   variante?: string;
   quantite: number;
-  unite?: UniteId;
+  unite?: string;
   prix_unitaire: number;
 }
 

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, ScanBarcode } from 'lucide-react';
 import type { AchatStock, AjustementStock, AppSettings, Categorie, Fournisseur, Produit, Zone } from '../db/db';
 import { apiGet, ApiError } from '../services/api';
+import { lireReglages } from '../services/reglages';
 import { useDernier } from '../hooks/useDernier';
 import { useGlobalBarcodeScanner } from '../hooks/useGlobalBarcodeScanner';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
@@ -27,7 +28,7 @@ type Fenetre = { type: 'fiche' | 'formulaire' | 'entree' | 'correction' | 'etiqu
 
 const TOUTES = '';
 
-export const Stock: React.FC<{ activeZoneId: number | null }> = ({ activeZoneId }) => {
+export const Stock: React.FC<{ activeZoneId: number | null; admin: boolean }> = ({ activeZoneId, admin }) => {
   const { alert, toast } = useDialog();
   const [produits, setProduits] = useState<Produit[]>([]);
   const [fournisseurs, setFournisseurs] = useState<Fournisseur[]>([]);
@@ -55,7 +56,7 @@ export const Stock: React.FC<{ activeZoneId: number | null }> = ({ activeZoneId 
         apiGet<Categorie[]>('/categories'),
         apiGet<AchatStock[]>('/achats-stock'),
         apiGet<AjustementStock[]>('/ajustements-stock'),
-        apiGet<AppSettings>('/settings'),
+        lireReglages(),
       ]);
       setProduits(p);
       setFournisseurs([...f].sort((x, y) => x.nom.localeCompare(y.nom, 'fr')));
@@ -203,7 +204,8 @@ export const Stock: React.FC<{ activeZoneId: number | null }> = ({ activeZoneId 
         produits={produits}
         categories={categories}
         zones={zones}
-        unites={settings?.unites}
+        unites={settings?.unites ?? []}
+        admin={admin}
         activeZoneId={activeZoneId}
         onClose={fermer}
         onEnregistre={enregistre}

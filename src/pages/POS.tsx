@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ScanBarcode, Search, X } from 'lucide-react';
 import type { AppSettings, Client, PanierEnAttente, PanierLigne, Personnel, Produit, VarianteProduit, Vente } from '../db/db';
 import { apiDelete, apiGet, apiPost, ApiError } from '../services/api';
+import { lireReglages } from '../services/reglages';
 import { getTenantHost } from '../services/tenant';
 import { useGlobalBarcodeScanner } from '../hooks/useGlobalBarcodeScanner';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
@@ -18,7 +19,7 @@ import { Modal } from '../components/ui/Modal';
 import { PageSkeleton } from '../components/ui/Skeleton';
 import { formatCfa } from '../utils/currency';
 import { aDesVariantes, correspond, sansAccents } from '../utils/produits';
-import { arrondiQuantite, quantiteValide, uniteDe } from '../utils/unites';
+import { arrondiQuantite, quantiteValide, seFractionne } from '../utils/unites';
 import { openWhatsAppReceipt } from '../utils/whatsapp';
 
 interface POSProps {
@@ -75,7 +76,7 @@ export const POS: React.FC<POSProps> = ({ activeZoneId, vendeur, onAjouterProdui
       const [p, c, s, a] = await Promise.all([
         apiGet<Produit[]>('/produits'),
         apiGet<Client[]>('/clients'),
-        apiGet<AppSettings>('/settings'),
+        lireReglages(),
         apiGet<PanierEnAttente[]>('/paniers-en-attente'),
       ]);
       setProduits(p);
@@ -183,7 +184,7 @@ export const POS: React.FC<POSProps> = ({ activeZoneId, vendeur, onAjouterProdui
       return;
     }
     const existante = panier.find((l) => memeLigne(l, produit.id, variante?.id));
-    if (existante && uniteDe(produit.unite).decimales === 0 && existante.quantite < stockLigne(existante)) {
+    if (existante && !seFractionne(produit.unite) && existante.quantite < stockLigne(existante)) {
       changerQuantite(existante, existante.quantite + 1);
       toast(`${produit.nom} : ${existante.quantite + 1}`);
       return;

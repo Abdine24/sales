@@ -2,7 +2,7 @@ import React from 'react';
 import { Minus, Plus } from 'lucide-react';
 import type { PanierLigne } from '../../db/db';
 import { formatCfa } from '../../utils/currency';
-import { arrondiQuantite, formatQuantite, montantLigne, uniteDe } from '../../utils/unites';
+import { arrondiQuantite, formatQuantite, montantLigne, seFractionne } from '../../utils/unites';
 import { Button } from '../ui/Button';
 import { EtatVide } from '../ui/EtatVide';
 
@@ -28,7 +28,7 @@ export const ListePanier: React.FC<PanierProps> = ({ lignes, onModifier, onQuant
   return (
     <ul className="divide-y divide-line">
       {lignes.map((l) => {
-        const pas = uniteDe(l.produit.unite).decimales === 0;
+        const pas = !seFractionne(l.produit.unite);
         const bouton = 'flex h-11 w-11 items-center justify-center text-ink active:bg-surface-muted disabled:opacity-35 md:h-8 md:w-9';
         return (
           <li key={`${l.produit.id}-${l.variant_id ?? ''}`} className="flex items-center gap-3 py-2.5">

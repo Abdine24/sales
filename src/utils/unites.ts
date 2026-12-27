@@ -1,54 +1,69 @@
-// Unités de vente : à la pièce, au poids, au litre ou au mètre. Copie côté navigateur de
-// server/src/unites.js (garder les deux listes identiques) : le serveur revérifie tout.
-export type UniteId = 'piece' | 'kg' | 'litre' | 'metre';
+// Unités de vente. L'administrateur saisit les siennes dans Paramètres (« kg », « m² », « carton »…)
+// et les associe à ses produits. Un produit retient le NOM de son unité. Mêmes règles que
+// server/src/unites.js : le serveur revérifie tout.
 
-interface Unite {
-  id: UniteId;
-  /** Libellé du choix : « Se vend… ». */
+export interface UniteVente {
+  id: number;
   nom: string;
-  exemple: string;
-  symbole: string;
-  decimales: number;
-  /** Libellé du champ prix à la vente. */
-  prix: string;
-  /** Quantités proposées d'un toucher à la vente. */
-  raccourcis: { valeur: number; libelle: string }[];
+  /** Vrai si on peut en vendre une partie (1,5 kg), faux si c'est toujours entier (3 cartons). */
+  fractionnable: boolean;
+  /** Nombre de produits qui l'utilisent. */
+  produits: number;
 }
 
-export const UNITES: Record<UniteId, Unite> = {
-  piece: { id: 'piece', nom: 'À la pièce', exemple: 'Savon, téléphone, cahier', symbole: '', decimales: 0, prix: 'Prix unitaire', raccourcis: [] },
-  kg: {
-    id: 'kg', nom: 'Au kilo', exemple: 'Riz, viande, clous', symbole: 'kg', decimales: 3, prix: 'Prix du kilo',
-    raccourcis: [{ valeur: 0.25, libelle: '250 g' }, { valeur: 0.5, libelle: '500 g' }, { valeur: 1, libelle: '1 kg' }, { valeur: 2, libelle: '2 kg' }],
-  },
-  litre: {
-    id: 'litre', nom: 'Au litre', exemple: 'Huile, carburant, peinture', symbole: 'L', decimales: 3, prix: 'Prix du litre',
-    raccourcis: [{ valeur: 0.5, libelle: '½ L' }, { valeur: 1, libelle: '1 L' }, { valeur: 5, libelle: '5 L' }, { valeur: 20, libelle: '20 L' }],
-  },
-  metre: {
-    id: 'metre', nom: 'Au mètre', exemple: 'Tissu, câble, tuyau', symbole: 'm', decimales: 2, prix: 'Prix du mètre',
-    raccourcis: [{ valeur: 0.5, libelle: '0,5 m' }, { valeur: 1, libelle: '1 m' }, { valeur: 2, libelle: '2 m' }, { valeur: 5, libelle: '5 m' }],
-  },
+/** Unité par défaut : un produit compté un par un. */
+export const PIECE = 'piece';
+
+// Unités qui ne se fractionnent pas, retenues à chaque lecture des réglages (services/reglages.ts) :
+// une quantité s'affiche et se vérifie partout, sans faire passer la liste de composant en composant.
+let entieres = new Set<string>();
+export const memoriserUnites = (unites?: UniteVente[] | null) => {
+  entieres = new Set((unites ?? []).filter((u) => u?.fractionnable === false).map((u) => u.nom));
 };
 
-export const LISTE_UNITES = Object.values(UNITES);
+/** Vrai si la quantité peut avoir une virgule. Une ancienne unité, retirée depuis, reste libre. */
+export const seFractionne = (unite?: string | null): boolean => Boolean(unite) && unite !== PIECE && !entieres.has(unite!);
 
-export const uniteDe = (unite?: string | null): Unite => UNITES[unite as UniteId] ?? UNITES.piece;
+/** Unité à afficher, vide pour un produit compté à la pièce. */
+export const symbole = (unite?: string | null): string => (!unite || unite === PIECE ? '' : unite);
 
-/** Unités proposées dans les formulaires de la boutique, dans l'ordre habituel. */
-export const unitesActives = (unites?: UniteId[] | null): Unite[] => {
-  const actives = LISTE_UNITES.filter((u) => unites?.includes(u.id));
-  return actives.length > 0 ? actives : [UNITES.piece];
-};
+export const nomUnite = (unite?: string | null): string => symbole(unite) || 'Pièce';
+
+/** « Prix par kg » ; « Prix unitaire » à la pièce. */
+export const libellePrix = (unite?: string | null): string => (symbole(unite) ? `Prix par ${unite}` : 'Prix unitaire');
+
+/** Quantités proposées d'un toucher à la vente. */
+export function raccourcis(unite?: string | null): { valeur: number; libelle: string }[] {
+  if (!seFractionne(unite)) return [];
+  if (/^(kg|kilos?|kilogrammes?)$/i.test(unite!)) {
+    return [{ valeur: 0.25, libelle: '250 g' }, { valeur: 0.5, libelle: '500 g' }, { valeur: 1, libelle: '1 kg' }, { valeur: 2, libelle: '2 kg' }];
+  }
+  return [0.5, 1, 2, 5].map((valeur) => ({ valeur, libelle: valeur.toLocaleString('fr-FR') }));
+}
+
+// Mesures courantes : on en vend souvent une partie. Le reste (carton, sac, boîte…) se compte.
+const MESURES = /^(kg|kilos?|kilogrammes?|g|grammes?|tonnes?|t|l|litres?|cl|ml|m|m²|m2|m³|m3|cm|mètres?|metres?|mètres? (carrés?|cubes?)|yards?|ha|hectares?|heures?)$/i;
+export const estMesure = (nom: string) => MESURES.test(nom.trim());
 
 /** Toute quantité calculée repasse ici : 0,1 + 0,2 donne 0,30000000000000004 en JavaScript. */
 export const arrondiQuantite = (quantite: number) => Math.round(quantite * 1000) / 1000;
 
-/** « 1,5 kg », « 3 » (la pièce s'écrit sans symbole). */
+// Une abréviation (sans voyelle, ou avec un chiffre) ne prend pas de s : « 5 kg », « 12 m² ».
+const ABREVIATION = /^(?:[^aeiouyàâäéèêëîïôöùûü]+|.*[\d²³./].*|ha|doz|pce)$/i;
+function pluriel(nom: string): string {
+  const [tete, ...suite] = nom.split(/( de | d'| d’| à | en )/);
+  const mots = tete.split(' ').map((mot) => {
+    if (ABREVIATION.test(mot) || /[sxz]$/i.test(mot)) return mot;
+    return /(?:[ey]au|eu)$/i.test(mot) ? `${mot}x` : `${mot}s`;
+  });
+  return mots.join(' ') + suite.join('');
+}
+
+/** « 1,5 kg », « 2 cartons », « 3 » (à la pièce, le nombre seul). */
 export function formatQuantite(quantite: number, unite?: string | null): string {
-  const nombre = arrondiQuantite(Number(quantite) || 0).toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-  const { symbole } = uniteDe(unite);
-  return symbole ? `${nombre}\u00a0${symbole}` : nombre;
+  const valeur = arrondiQuantite(Number(quantite) || 0);
+  const nombre = valeur.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
+  return symbole(unite) ? `${nombre}\u00a0${Math.abs(valeur) >= 2 ? pluriel(unite!) : unite}` : nombre;
 }
 
 /** Quantité saisie au clavier (virgule ou point). NaN si le texte n'est pas un nombre. */
@@ -62,16 +77,16 @@ export const quantiteEnTexte = (quantite: number) => String(arrondiQuantite(quan
 
 export function quantiteValide(quantite: number, unite?: string | null, { zero = false } = {}): boolean {
   if (!Number.isFinite(quantite) || quantite < 0 || (quantite === 0 && !zero)) return false;
-  const facteur = 10 ** uniteDe(unite).decimales;
+  const facteur = seFractionne(unite) ? 1000 : 1;
   return Math.abs(quantite * facteur - Math.round(quantite * facteur)) < 1e-6;
 }
 
 /** Message d'erreur d'une quantité refusée, ou null si elle convient. */
 export function erreurQuantite(quantite: number, unite?: string | null, options?: { zero?: boolean }): string | null {
   if (quantiteValide(quantite, unite, options)) return null;
-  const { decimales } = uniteDe(unite);
-  if (decimales === 0 && Number.isFinite(quantite) && quantite > 0) return 'Ce produit se vend à la pièce : écris un nombre entier.';
-  if (Number.isFinite(quantite) && quantite > 0) return `${decimales} chiffres après la virgule au maximum.`;
+  if (Number.isFinite(quantite) && quantite > 0) {
+    return seFractionne(unite) ? '3 chiffres après la virgule au maximum.' : 'Écris un nombre entier.';
+  }
   return options?.zero ? 'Écris un nombre, 0 ou plus.' : 'Écris une quantité supérieure à 0.';
 }
 

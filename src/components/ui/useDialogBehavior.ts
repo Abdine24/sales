@@ -4,6 +4,9 @@ import { ouvrirFenetre } from '../../utils/retour';
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+// Fenêtres ouvertes, la dernière au-dessus : elle seule répond au clavier.
+const pile: symbol[] = [];
+
 /**
  * Comportement commun à toutes les fenêtres superposées (modale, feuille mobile, panneau
  * latéral) : défilement de la page bloqué, Échap ferme, Tab reste piégé dans la fenêtre, le
@@ -35,6 +38,8 @@ export function useDialogBehavior(
   useEffect(() => {
     if (!isOpen) return;
 
+    const moi = Symbol('fenetre');
+    pile.push(moi);
     const previouslyFocused = document.activeElement as HTMLElement | null;
     // Laisse le temps au panneau d'être monté avant d'y déplacer le focus.
     const focusTimer = window.setTimeout(() => {
@@ -46,6 +51,7 @@ export function useDialogBehavior(
     }, 50);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (pile[pile.length - 1] !== moi) return;
       if (e.key === 'Escape') {
         onCloseRef.current();
         return;
@@ -69,6 +75,7 @@ export function useDialogBehavior(
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
+      pile.splice(pile.indexOf(moi), 1);
       window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', handleKeyDown);
       previouslyFocused?.focus?.();

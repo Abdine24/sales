@@ -3,8 +3,9 @@ import { ChevronDown, ScanBarcode } from 'lucide-react';
 import type { Categorie, Produit, Zone } from '../../db/db';
 import { apiDelete, apiPost, apiPut, ApiError } from '../../services/api';
 import { BarcodeScannerModal } from '../../components/BarcodeScannerModal';
+import { FormulaireUnite } from '../../components/FormulaireUnite';
 import { Button } from '../../components/ui/Button';
-import { CHAMP, Champ, Choix } from '../../components/ui/Champ';
+import { CHAMP, Champ } from '../../components/ui/Champ';
 import { ChampMontant } from '../../components/ui/ChampMontant';
 import { ChampQuantite } from '../../components/ui/ChampQuantite';
 import { useDialog } from '../../components/ui/DialogProvider';
@@ -12,7 +13,7 @@ import { Interrupteur } from '../../components/ui/Interrupteur';
 import { Modal } from '../../components/ui/Modal';
 import { parseAmount } from '../../utils/currency';
 import { aDesVariantes, sansAccents } from '../../utils/produits';
-import { UNITES, erreurQuantite, parseQuantite, quantiteEnTexte, unitesActives, type UniteId } from '../../utils/unites';
+import { PIECE, erreurQuantite, libellePrix, memoriserUnites, parseQuantite, quantiteEnTexte, symbole, type UniteVente } from '../../utils/unites';
 import { EditeurModeles } from './EditeurModeles';
 import { depuisProduit, nomModele, nouvelleCaracteristique, versApi, type Edition } from './modeles';
 
@@ -23,7 +24,9 @@ interface FormulaireProduitProps {
   produits: Produit[];
   categories: Categorie[];
   zones: Zone[];
-  unites?: UniteId[] | null;
+  unites: UniteVente[];
+  /** Seul l'administrateur crée une unité. */
+  admin: boolean;
   activeZoneId: number | null;
   onClose: () => void;
   onEnregistre: (message: string) => Promise<void> | void;
@@ -39,15 +42,14 @@ export const FormulaireProduit: React.FC<FormulaireProduitProps> = ({ isOpen, ..
 );
 
 const Formulaire: React.FC<Omit<FormulaireProduitProps, 'isOpen'>> = ({
-  produit, produits, categories, zones, unites, activeZoneId, onEnregistre,
+  produit, produits, categories, zones, unites, admin, activeZoneId, onEnregistre,
 }) => {
   const { confirm } = useDialog();
   const dejaVariable = Boolean(produit && aDesVariantes(produit));
 
-  // L'unité d'un produit reste proposée même si la boutique ne l'utilise plus.
-  const actives = unitesActives(unites).map((u) => u.id);
-  const [unite, setUnite] = useState<UniteId>(produit?.unite ?? actives[0]);
-  const choixUnites = Object.values(UNITES).filter((u) => actives.includes(u.id) || u.id === produit?.unite);
+  const [unite, setUnite] = useState(produit?.unite ?? PIECE);
+  const [listeUnites, setListeUnites] = useState(unites);
+  const [creationUnite, setCreationUnite] = useState(false);
 
   const [nom, setNom] = useState(produit?.nom ?? '');
   const [stock, setStock] = useState('');
@@ -148,11 +150,16 @@ const Formulaire: React.FC<Omit<FormulaireProduitProps, 'isOpen'>> = ({
         {(id) => <input id={id} type="text" autoComplete="off" data-focus-initial={!produit || undefined} value={nom} onChange={(e) => setNom(e.target.value)} className={CHAMP} />}
       </Champ>
 
-      {choixUnites.length > 1 && (
-        <div>
-          <p className="mb-1.5 text-sm font-medium text-ink">Se vend</p>
-          <Choix label="Unité de vente" valeur={unite} onChange={setUnite} options={choixUnites.map((u) => ({ valeur: u.id, libelle: u.nom }))} />
-        </div>
+      {(admin || listeUnites.length > 0) && (
+        <Champ label="Unité de mesure">
+          {(id) => (
+            <select id={id} value={unite} onChange={(e) => (e.target.value === NOUVELLE ? setCreationUnite(true) : setUnite(e.target.value))} className={CHAMP}>
+              <option value={PIECE}>Pièce</option>
+              {listeUnites.map((u) => <option key={u.id} value={u.nom}>{u.nom}</option>)}
+              {admin && <option value={NOUVELLE}>Nouvelle unité…</option>}
+            </select>
+          )}
+        </Champ>
       )}
 
       {!produit && !variable && (
@@ -188,7 +195,7 @@ const Formulaire: React.FC<Omit<FormulaireProduitProps, 'isOpen'>> = ({
 
       {options && (
         <div className="space-y-5">
-          <Champ label={`Prix d'achat${unite === 'piece' ? '' : ` ${{ kg: 'du kilo', litre: 'du litre', metre: 'du mètre' }[unite]}`}`} facultatif aide="Pour calculer ton bénéfice. Le caissier ne le voit pas.">
+          <Champ label={symbole(unite) ? libellePrix(unite).replace('Prix', "Prix d'achat") : "Prix d'achat"} facultatif aide="Pour calculer ton bénéfice. Le caissier ne le voit pas.">
             {(id) => <ChampMontant id={id} valeur={cout} onChange={setCout} />}
           </Champ>
           <Champ label="Me prévenir quand il reste">
@@ -227,6 +234,18 @@ const Formulaire: React.FC<Omit<FormulaireProduitProps, 'isOpen'>> = ({
       <Button type="submit" size="lg" className="w-full" loading={envoi}>Enregistrer</Button>
       {produit && <Button type="button" variant="secondary" className="w-full !text-danger" onClick={supprimer}>Supprimer le produit</Button>}
 
+      <Modal isOpen={creationUnite} onClose={() => setCreationUnite(false)} title="Nouvelle unité" maxWidth="sm">
+        <FormulaireUnite
+          unite={null}
+          onEnregistree={(nouvelle) => {
+            const liste = [...listeUnites, nouvelle];
+            memoriserUnites(liste);
+            setListeUnites(liste);
+            setUnite(nouvelle.nom);
+            setCreationUnite(false);
+          }}
+        />
+      </Modal>
       <BarcodeScannerModal isOpen={scanner} onClose={() => setScanner(false)} onScan={setCode} />
     </form>
   );

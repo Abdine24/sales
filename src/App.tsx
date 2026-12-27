@@ -63,7 +63,7 @@ function AuthenticatedApp() {
             case 'ventes':
               return <Ventes activeZoneId={activeZoneId} />;
             case 'stock':
-              return <Stock activeZoneId={activeZoneId} />;
+              return <Stock activeZoneId={activeZoneId} admin={personnel.role === 'admin'} />;
             case 'clients':
               return <Clients activeZoneId={activeZoneId} />;
             case 'fournisseurs':

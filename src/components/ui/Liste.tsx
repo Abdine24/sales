@@ -14,11 +14,13 @@ interface LigneProps {
   sousValeur?: React.ReactNode;
   avant?: React.ReactNode;
   onClick?: () => void;
+  /** Ligne ouverte à côté de la liste (ordinateur). */
+  actif?: boolean;
   /** Masque le chevron d'une ligne cliquable. */
   sansChevron?: boolean;
 }
 
-export const Ligne: React.FC<LigneProps> = ({ titre, detail, valeur, sousValeur, avant, onClick, sansChevron }) => {
+export const Ligne: React.FC<LigneProps> = ({ titre, detail, valeur, sousValeur, avant, onClick, actif, sansChevron }) => {
   const contenu = (
     <>
       {avant}
@@ -39,7 +41,7 @@ export const Ligne: React.FC<LigneProps> = ({ titre, detail, valeur, sousValeur,
   return (
     <li>
       {onClick ? (
-        <button type="button" onClick={onClick} className={`${classe} transition-colors duration-150 hover:bg-surface-muted/60 active:bg-surface-muted`}>{contenu}</button>
+        <button type="button" onClick={onClick} aria-current={actif || undefined} className={`${classe} transition-colors duration-150 ${actif ? 'bg-accent-soft' : 'hover:bg-surface-muted/60 active:bg-surface-muted'}`}>{contenu}</button>
       ) : (
         <div className={classe}>{contenu}</div>
       )}

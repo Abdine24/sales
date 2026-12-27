@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AppSettings, Client, LigneVente, Retour, Vente } from '../db/db';
 import { apiGet, ApiError } from '../services/api';
+import { lireReglages } from '../services/reglages';
 import { DateRangePicker } from '../components/ui/DateRangePicker';
 import { useDialog } from '../components/ui/DialogProvider';
 import { EtatVide } from '../components/ui/EtatVide';
@@ -44,7 +45,7 @@ export const Ventes: React.FC<{ activeZoneId: number | null }> = ({ activeZoneId
         apiGet<LigneVente[]>('/ventes/lignes/all'),
         apiGet<Retour[]>('/retours'),
         apiGet<Client[]>('/clients'),
-        apiGet<AppSettings>('/settings'),
+        lireReglages(),
       ]);
       setVentes(v);
       setLignes(l);

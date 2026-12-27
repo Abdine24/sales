@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { formatCfa } from '../../utils/currency';
 import { aDesVariantes, etatStock, nomVariante } from '../../utils/produits';
-import { formatQuantite, uniteDe } from '../../utils/unites';
+import { formatQuantite, nomUnite, symbole } from '../../utils/unites';
 
 interface FicheProduitProps {
   isOpen: boolean;
@@ -18,12 +18,13 @@ interface FicheProduitProps {
 
 export const FicheProduit: React.FC<FicheProduitProps> = ({ isOpen, produit, zones, onClose, onAction }) => {
   const etat = produit ? etatStock(produit) : 'ok';
-  const parUnite = { piece: '', kg: ' / kg', litre: ' / L', metre: ' / m' }[uniteDe(produit?.unite).id];
+  const parUnite = symbole(produit?.unite) && ` / ${produit!.unite}`;
   const magasin = zones.length > 1 && (produit?.zone_id ? zones.find((z) => z.id === produit.zone_id)?.nom : 'Tous');
   const details: [string, React.ReactNode][] = produit
     ? ([
         ['Dernier prix de vente', produit.prix > 0 && !aDesVariantes(produit) && `${formatCfa(produit.prix)}${parUnite}`],
         ["Prix d'achat", produit.cout_achat_unitaire && `${formatCfa(produit.cout_achat_unitaire)}${parUnite}`],
+        ['Unité de mesure', symbole(produit.unite) && nomUnite(produit.unite)],
         ['Catégorie', produit.categorie],
         ['Alerte de stock bas', produit.min_stock > 0 && formatQuantite(produit.min_stock, produit.unite)],
         ['Code-barres', !aDesVariantes(produit) && produit.code_barres],
