@@ -14,7 +14,8 @@ import { PiedPage, SousPage } from '../../components/ui/SousPage';
 import { correspond } from '../../utils/produits';
 import { estMesure, symbole, type UniteVente } from '../../utils/unites';
 
-const SUGGESTIONS = ['kg', 'litre', 'm', 'm²', 'carton', 'sac', 'boîte', 'paquet'];
+// Une unité déjà saisie sous un autre nom courant (« L » pour litre) n'est pas reproposée.
+const SUGGESTIONS = [['kg', 'kilo'], ['litre', 'l'], ['mètre', 'm'], ['m²', 'm2'], ['carton'], ['sac'], ['boîte', 'boite'], ['paquet']];
 const nombreProduits = (n: number) => (n === 0 ? 'Aucun produit' : `${n} ${n > 1 ? 'produits' : 'produit'}`);
 
 /** Unités de mesure de la boutique : l'administrateur les saisit, puis choisit leurs produits. */
@@ -27,7 +28,7 @@ export const SectionUnites: React.FC<{ unites: UniteVente[]; onChange: () => Pro
   const affichee = useDernier(unites.find((u) => u.id === ouverte) ?? null);
 
   const existe = (nom: string) => unites.some((u) => u.nom.toLowerCase() === nom.toLowerCase());
-  const suggestions = SUGGESTIONS.filter((nom) => !existe(nom));
+  const suggestions = SUGGESTIONS.filter((noms) => !noms.some(existe)).map(([nom]) => nom);
 
   const ajouter = async (nom: string) => {
     setEnvoi(nom);
@@ -109,7 +110,7 @@ export const SectionUnites: React.FC<{ unites: UniteVente[]; onChange: () => Pro
         {affichee && (
           <div className="space-y-5">
             <div className="md:rounded-xl md:border md:border-line">
-              <Liste className="md:!border-0"><Ligne titre="Produits" detail="Ceux qui se vendent avec cette unité" valeur={affichee.produits} onClick={() => setProduits(true)} /></Liste>
+              <Liste className="md:!border-0"><Ligne titre="Produits" detail="Ceux qui se vendent avec cette unité" valeur={String(affichee.produits)} onClick={() => setProduits(true)} /></Liste>
             </div>
             <FormulaireUnite
               key={affichee.id}

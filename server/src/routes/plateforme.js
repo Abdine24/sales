@@ -196,8 +196,8 @@ plateformeRouter.post('/annonce', async (req, res) => {
 
   const { rows: boutiques } = await controlPlanePool.query(
     target === 'all'
-      ? `select id, slug, db_name from boutiques where status='active'`
-      : `select id, slug, db_name from boutiques where status='active' and id=$1`,
+      ? `select id, nom, db_name from boutiques where status='active'`
+      : `select id, nom, db_name from boutiques where status='active' and id=$1`,
     target === 'all' ? [] : [target]
   );
   if (boutiques.length === 0) {

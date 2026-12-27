@@ -45,10 +45,10 @@ export const ChampQuantite: React.FC<ChampQuantiteProps> = ({ id, unite, valeur,
             onChange={(e) => onChange(e.target.value)}
             onFocus={(e) => e.target.select()}
             aria-label={id ? undefined : 'Quantité'}
-            className={`w-full bg-transparent text-center text-lg font-semibold text-ink outline-none ${dessous ? 'h-9 px-2 pt-1' : `h-full ${nom ? 'px-14' : 'px-2'}`}`}
+            className={`w-full bg-transparent text-center text-lg font-semibold text-ink outline-none h-full ${dessous ? 'px-2 pb-5' : nom ? 'px-14' : 'px-2'}`}
           />
           {nom && (
-            <span className={`pointer-events-none text-ink-muted ${dessous ? 'max-w-full truncate px-2 pb-1.5 text-sm' : 'absolute right-3 top-1/2 -translate-y-1/2 text-base'}`}>{nom}</span>
+            <span className={`pointer-events-none text-ink-muted absolute ${dessous ? 'inset-x-2 bottom-2 truncate text-center text-sm' : 'right-3 top-1/2 -translate-y-1/2 text-base'}`}>{nom}</span>
           )}
         </span>
         <button type="button" onClick={() => changer(1)} disabled={actuelle >= max} aria-label="Augmenter" className={`${bouton} border-l border-line`}>

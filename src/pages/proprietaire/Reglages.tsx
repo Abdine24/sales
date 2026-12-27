@@ -1,11 +1,20 @@
 import React, { useRef, useState } from 'react';
+import { Download, FileText, LogOut, MessageCircle, Plus } from 'lucide-react';
 import { ownerDelete, ownerGetBlob, ownerPost, ownerPut } from '../../services/ownerApi';
 import { ApiError } from '../../services/api';
+import { MarcheInstallation } from '../../components/InstallPrompt';
 import { Button } from '../../components/ui/Button';
-import { CHAMP, Champ } from '../../components/ui/Champ';
+import { CHAMP, Champ, Choix } from '../../components/ui/Champ';
 import { useDialog } from '../../components/ui/DialogProvider';
 import { Ligne, Liste } from '../../components/ui/Liste';
 import { Modal } from '../../components/ui/Modal';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { SousPage } from '../../components/ui/SousPage';
+import { useDernier } from '../../hooks/useDernier';
+import { dateLongue } from '../../utils/dates';
+import { useModeInstallation } from '../../utils/installation';
+import type { ThemeMode } from '../../utils/theme';
+import { TitreGroupe } from './commun';
 import modeleExemple from './modele-facture.html?raw';
 import type { Contact, Modele } from './types';
 
@@ -38,56 +47,136 @@ interface ReglagesProps {
   onContact: (contact: Contact) => void;
   modeles: Modele[];
   onModeles: (modeles: Modele[]) => void;
+  theme: ThemeMode;
+  onTheme: (theme: ThemeMode) => void;
+  onDeconnexion: () => void;
 }
 
-export const Reglages: React.FC<ReglagesProps> = ({ contact, onContact, modeles, onModeles }) => {
-  const { alert, confirm, toast } = useDialog();
+const ICONE = 'h-6 w-6 shrink-0 stroke-[1.75] text-ink-muted md:h-5 md:w-5';
+
+export const Reglages: React.FC<ReglagesProps> = ({ contact, onContact, modeles, onModeles, theme, onTheme, onDeconnexion }) => {
+  const { toast } = useDialog();
+  const installation = useModeInstallation();
+  const [ouvert, setOuvert] = useState<'contact' | 'modeles' | 'installer' | null>(null);
+  const fermer = () => setOuvert(null);
+
+  return (
+    <>
+      <PageHeader titre="Réglages" />
+      <section className="space-y-2">
+        <TitreGroupe>Pour les boutiques</TitreGroupe>
+        <Liste>
+          <Ligne
+            avant={<MessageCircle className={ICONE} />}
+            titre="Contact affiché"
+            detail={contact.whatsapp_number ? `WhatsApp ${contact.whatsapp_number}` : 'Aucun numéro'}
+            onClick={() => setOuvert('contact')}
+          />
+          <Ligne
+            avant={<FileText className={ICONE} />}
+            titre="Modèles de facture A4"
+            detail={modeles.length === 0 ? 'Aucun modèle' : `${modeles.length} ${modeles.length > 1 ? 'modèles' : 'modèle'}`}
+            onClick={() => setOuvert('modeles')}
+          />
+        </Liste>
+      </section>
+
+      <section className="space-y-2">
+        <TitreGroupe>Cet appareil</TitreGroupe>
+        <Liste>
+          <li className="flex min-h-16 items-center justify-between gap-4 px-4 py-2.5">
+            <span className="text-base font-medium text-ink md:text-sm">Thème</span>
+            <div className="w-44">
+              <Choix label="Thème" valeur={theme} onChange={onTheme} options={[{ valeur: 'light', libelle: 'Clair' }, { valeur: 'dark', libelle: 'Sombre' }]} />
+            </div>
+          </li>
+          {installation && <Ligne avant={<Download className={ICONE} />} titre="Installer l'application" detail="Une icône sur ton écran, sans retaper le lien" onClick={() => setOuvert('installer')} />}
+          <Ligne avant={<LogOut className={`${ICONE} !text-danger`} />} titre={<span className="text-danger">Se déconnecter</span>} onClick={onDeconnexion} sansChevron />
+        </Liste>
+      </section>
+
+      <Modal isOpen={ouvert === 'contact'} onClose={fermer} title="Contact affiché aux boutiques" maxWidth="sm">
+        <FormulaireContact
+          contact={contact}
+          onEnregistre={(nouveau) => {
+            onContact(nouveau);
+            fermer();
+            toast('Contact enregistré.');
+          }}
+        />
+      </Modal>
+      <SousPage isOpen={ouvert === 'modeles'} onClose={fermer} title="Modèles de facture A4" maxWidth="md">
+        <Modeles modeles={modeles} onModeles={onModeles} />
+      </SousPage>
+      <MarcheInstallation isOpen={ouvert === 'installer'} onClose={fermer} texte="Ouvre l'espace propriétaire depuis une icône sur ton écran, en plein écran, sans retaper le lien." />
+    </>
+  );
+};
+
+const FormulaireContact: React.FC<{ contact: Contact; onEnregistre: (contact: Contact) => void }> = ({ contact, onEnregistre }) => {
   const [form, setForm] = useState(contact);
   const [envoi, setEnvoi] = useState(false);
-  const [occupe, setOccupe] = useState<string | null>(null);
-  const [guide, setGuide] = useState(false);
-  const fichier = useRef<HTMLInputElement>(null);
+  const [erreur, setErreur] = useState('');
 
   const enregistrer = async (event: React.FormEvent) => {
     event.preventDefault();
+    setErreur('');
     setEnvoi(true);
     try {
       await ownerPut('/plateforme/config', form);
-      onContact(form);
-      toast('Contact enregistré.');
+      onEnregistre(form);
     } catch (err) {
-      await alert(err instanceof ApiError ? err.message : "Le contact n'a pas pu être enregistré.");
-    } finally {
+      setErreur(err instanceof ApiError ? err.message : "Le contact n'a pas pu être enregistré.");
       setEnvoi(false);
     }
   };
 
-  const ajouter = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const choisi = event.target.files?.[0];
-    event.target.value = '';
-    if (!choisi) return;
-    setOccupe('ajout');
+  return (
+    <form onSubmit={enregistrer} className="space-y-5">
+      <Champ label="Numéro WhatsApp" aide="Avec l'indicatif du pays, sans le +.">
+        {(id) => <input id={id} type="tel" inputMode="numeric" value={form.whatsapp_number} onChange={(e) => setForm({ ...form, whatsapp_number: e.target.value })} placeholder="226XXXXXXXX" className={CHAMP} />}
+      </Champ>
+      <Champ label="Téléphone" facultatif>
+        {(id) => <input id={id} type="tel" value={form.contact_phone} onChange={(e) => setForm({ ...form, contact_phone: e.target.value })} placeholder="+226 XX XX XX XX" className={CHAMP} />}
+      </Champ>
+      {erreur && <p role="alert" className="text-sm text-danger">{erreur}</p>}
+      <Button type="submit" size="lg" className="w-full" loading={envoi}>Enregistrer</Button>
+    </form>
+  );
+};
+
+const Modeles: React.FC<{ modeles: Modele[]; onModeles: (modeles: Modele[]) => void }> = ({ modeles, onModeles }) => {
+  const { alert, confirm, toast } = useDialog();
+  const [occupe, setOccupe] = useState<'ajout' | 'apercu' | null>(null);
+  const [guide, setGuide] = useState(false);
+  const [ouvert, setOuvert] = useState<Modele | null>(null);
+  const affiche = useDernier(ouvert);
+  const fichier = useRef<HTMLInputElement>(null);
+
+  const executer = async (etat: typeof occupe, action: () => Promise<void>, echec: string) => {
+    setOccupe(etat);
     try {
-      const nouveau = await ownerPost<Modele>('/plateforme/templates', { nom: choisi.name.replace(/\.html?$/i, ''), description: '', html: await choisi.text() });
-      onModeles([nouveau, ...modeles]);
-      toast(`Modèle ${nouveau.nom} ajouté.`);
+      await action();
     } catch (err) {
-      await alert(err instanceof ApiError ? err.message : "Le modèle n'a pas pu être ajouté.");
+      await alert(err instanceof ApiError ? err.message : echec);
     } finally {
       setOccupe(null);
     }
   };
 
-  const voir = async (modele: Modele) => {
-    setOccupe(modele.id);
-    try {
-      telecharger(await ownerGetBlob(`/plateforme/templates/${modele.id}/apercu.pdf`), `Aperçu ${modele.nom}.pdf`);
-    } catch (err) {
-      await alert(err instanceof ApiError ? err.message : "L'aperçu n'a pas pu être créé.");
-    } finally {
-      setOccupe(null);
-    }
+  const ajouter = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const choisi = event.target.files?.[0];
+    event.target.value = '';
+    if (!choisi) return;
+    executer('ajout', async () => {
+      const nouveau = await ownerPost<Modele>('/plateforme/templates', { nom: choisi.name.replace(/\.html?$/i, ''), description: '', html: await choisi.text() });
+      onModeles([nouveau, ...modeles]);
+      toast(`Modèle ${nouveau.nom} ajouté.`);
+    }, "Le modèle n'a pas pu être ajouté.");
   };
+
+  const voir = (modele: Modele) =>
+    executer('apercu', async () => telecharger(await ownerGetBlob(`/plateforme/templates/${modele.id}/apercu.pdf`), `Aperçu ${modele.nom}.pdf`), "L'aperçu n'a pas pu être créé.");
 
   const supprimer = async (modele: Modele) => {
     if (!(await confirm({
@@ -96,57 +185,42 @@ export const Reglages: React.FC<ReglagesProps> = ({ contact, onContact, modeles,
       confirmLabel: 'Supprimer',
       danger: true,
     }))) return;
-    try {
+    await executer(null, async () => {
       await ownerDelete(`/plateforme/templates/${modele.id}`);
       onModeles(modeles.filter((m) => m.id !== modele.id));
+      setOuvert(null);
       toast('Modèle supprimé.');
-    } catch (err) {
-      await alert(err instanceof ApiError ? err.message : "Le modèle n'a pas pu être supprimé.");
-    }
+    }, "Le modèle n'a pas pu être supprimé.");
   };
 
   return (
-    <div className="space-y-8">
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-ink">Contact affiché aux boutiques</h2>
-        <form onSubmit={enregistrer} className="-mx-4 space-y-5 border-y border-line bg-surface p-4 md:mx-0 md:rounded-xl md:border md:p-5">
-          <Champ label="Numéro WhatsApp" aide="Avec l'indicatif du pays, sans le +.">
-            {(id) => <input id={id} type="tel" inputMode="numeric" value={form.whatsapp_number} onChange={(e) => setForm({ ...form, whatsapp_number: e.target.value })} placeholder="226XXXXXXXX" className={CHAMP} />}
-          </Champ>
-          <Champ label="Téléphone" facultatif>
-            {(id) => <input id={id} type="tel" value={form.contact_phone} onChange={(e) => setForm({ ...form, contact_phone: e.target.value })} placeholder="+226 XX XX XX XX" className={CHAMP} />}
-          </Champ>
-          <Button type="submit" size="lg" className="w-full md:w-auto" loading={envoi}>Enregistrer</Button>
-        </form>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-ink">Modèles de facture A4</h2>
-        <p className="text-sm text-ink-muted">Chaque boutique choisit son modèle dans ses paramètres. Pars de l'exemple, modifie-le, puis ajoute le fichier.</p>
-        {modeles.length > 0 && (
-          <Liste>
-            {modeles.map((m) => (
-              <Ligne
-                key={m.id}
-                titre={m.nom}
-                valeur={
-                  <span className="flex gap-1">
-                    <Button size="sm" variant="ghost" loading={occupe === m.id} onClick={() => voir(m)}>Aperçu</Button>
-                    <Button size="sm" variant="ghost" className="!text-danger" onClick={() => supprimer(m)}>Supprimer</Button>
-                  </span>
-                }
-              />
-            ))}
-          </Liste>
-        )}
-        <div className="flex flex-col gap-2 md:flex-row">
-          <Button loading={occupe === 'ajout'} onClick={() => fichier.current?.click()}>Ajouter un modèle</Button>
-          <Button variant="secondary" onClick={() => telecharger(new Blob([modeleExemple], { type: 'text/html;charset=utf-8' }), 'Modele-facture-iVente.html')}>Télécharger l'exemple</Button>
-          <Button variant="ghost" onClick={() => setGuide(true)}>Voir les balises</Button>
+    <div className="space-y-6">
+      <p className="text-base text-ink-muted md:text-sm">Chaque boutique choisit son modèle dans ses paramètres. Pars de l'exemple, modifie-le, puis ajoute le fichier.</p>
+      <Liste>
+        {modeles.map((m) => <Ligne key={m.id} titre={m.nom} detail={`Ajouté le ${dateLongue(m.created_at)}`} onClick={() => setOuvert(m)} />)}
+        <li>
+          <button type="button" disabled={occupe !== null} onClick={() => fichier.current?.click()} className="flex min-h-14 w-full items-center gap-3 px-4 text-left text-base font-medium text-accent-ink active:bg-surface-muted disabled:opacity-45 md:text-sm">
+            <Plus className="h-5 w-5" /> {occupe === 'ajout' ? 'Ajout en cours…' : 'Ajouter un modèle'}
+          </button>
           <input ref={fichier} type="file" accept=".html,.htm" onChange={ajouter} className="hidden" aria-label="Fichier du modèle" />
-        </div>
+        </li>
+      </Liste>
+      <section className="space-y-2">
+        <TitreGroupe>Pour en créer un</TitreGroupe>
+        <Liste>
+          <Ligne titre="Télécharger l'exemple" detail="Un fichier à modifier" sansChevron onClick={() => telecharger(new Blob([modeleExemple], { type: 'text/html;charset=utf-8' }), 'Modele-facture-iVente.html')} />
+          <Ligne titre="Voir les balises" detail="Les mots remplacés par les informations de la vente" onClick={() => setGuide(true)} />
+        </Liste>
       </section>
 
+      <Modal isOpen={ouvert !== null} onClose={() => setOuvert(null)} title={affiche?.nom ?? ''} maxWidth="sm">
+        {affiche && (
+          <div className="space-y-2">
+            <Button size="lg" className="w-full" loading={occupe === 'apercu'} onClick={() => voir(affiche)}>{occupe === 'apercu' ? 'Préparation…' : 'Voir un exemple en PDF'}</Button>
+            <Button size="lg" variant="ghost" className="w-full !text-danger" onClick={() => supprimer(affiche)}>Supprimer le modèle</Button>
+          </div>
+        )}
+      </Modal>
       <Modal isOpen={guide} onClose={() => setGuide(false)} title="Balises d'un modèle" maxWidth="lg">
         <dl className="divide-y divide-line border-y border-line text-sm">
           {BALISES.map(([balise, sens]) => (
