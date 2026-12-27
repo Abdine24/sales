@@ -79,20 +79,33 @@ const ToastView: React.FC<{ item: ToastItem; onDismiss: (id: number) => void }> 
     };
   }, [hovered, hidden, item.id, onDismiss]);
 
+  // Au téléphone, le message flotte au-dessus de la page : il laisse passer l'appui vers ce qu'il
+  // recouvre, et s'efface à ce premier appui. Une erreur reste, le temps d'être lue.
+  const erreur = item.type === 'error';
+  useEffect(() => {
+    if (erreur) return;
+    const affiche = Date.now();
+    const appui = () => {
+      if (Date.now() - affiche > 500 && !window.matchMedia('(min-width: 768px)').matches) onDismiss(item.id);
+    };
+    document.addEventListener('pointerdown', appui, true);
+    return () => document.removeEventListener('pointerdown', appui, true);
+  }, [erreur, item.id, onDismiss]);
+
   const Icon = TOAST_ICON[item.type];
   return (
     <div
-      role={item.type === 'error' ? 'alert' : 'status'}
+      role={erreur ? 'alert' : 'status'}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="animate-toast-in pointer-events-auto w-full flex items-start gap-3 pl-4 pr-1 py-1 rounded-xl shadow-lg border border-line bg-surface text-ink text-sm"
+      className="animate-toast-in md:pointer-events-auto w-full flex items-start gap-3 pl-4 pr-1 py-1 rounded-xl shadow-lg border border-line bg-surface text-ink text-sm"
     >
       <Icon className={`w-5 h-5 shrink-0 mt-3 ${TOAST_ICON_STYLE[item.type]}`} />
       <div className="flex-1 leading-snug py-3 font-medium">{item.message}</div>
       <button
         type="button"
         onClick={() => onDismiss(item.id)}
-        className="touch-target md:min-w-9 md:min-h-9 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink shrink-0"
+        className={`touch-target pointer-events-auto md:min-w-9 md:min-h-9 md:flex ${erreur ? 'flex' : 'hidden'} items-center justify-center rounded-lg text-ink-muted hover:text-ink shrink-0`}
         aria-label="Fermer la notification"
       >
         <X className="w-4 h-4" />
