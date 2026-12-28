@@ -63,7 +63,7 @@ export const GraphiqueVentes: React.FC<{ colonnes: Colonne[] }> = ({ colonnes })
           </tbody>
         </table>
       ) : (
-        <div className="flex gap-2 pt-2">
+        <div className="flex gap-2 pt-4">
           <div className="relative h-40 w-12 shrink-0 text-right text-xs tabular-nums text-ink-muted md:h-48" aria-hidden>
             {ticks.map((t) => (
               <span key={t} className="absolute right-0 translate-y-1/2 whitespace-nowrap" style={{ bottom: `${(t / haut) * 100}%` }}>{formatCfaCompact(t).replace(/\s?F$/, '')}</span>

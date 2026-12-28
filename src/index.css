@@ -40,7 +40,7 @@
     --line: 226 228 233;
     --line-strong: 203 207 215;
     --ink: 23 26 32;
-    --ink-muted: 86 93 107;       /* 6,6:1 sur blanc, 6:1 sur le fond */
+    --ink-muted: 72 79 93;        /* 8,2:1 sur blanc, 7,5:1 sur le fond */
     --accent: 27 79 181;          /* fond des boutons, texte blanc : 7,6:1 */
     --accent-hover: 22 63 146;
     --accent-ink: 27 79 181;
@@ -63,7 +63,7 @@
     --line: 42 47 57;
     --line-strong: 62 68 81;
     --ink: 236 238 242;
-    --ink-muted: 160 167 180;     /* 7,3:1 sur la surface */
+    --ink-muted: 172 179 191;     /* 8,3:1 sur la surface */
     --accent: 52 101 205;         /* texte blanc : 5,4:1 */
     --accent-hover: 66 116 222;
     --accent-ink: 148 180 241;
@@ -82,6 +82,7 @@
   body {
     background-color: rgb(var(--canvas));
     color: rgb(var(--ink));
+    font-weight: theme('fontWeight.normal');
   }
 
   ::selection {

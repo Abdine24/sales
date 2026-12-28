@@ -19,6 +19,13 @@ export default {
         sans: ['Inter', 'system-ui', 'sans-serif'],
         mono: ['Inter', 'system-ui', 'sans-serif'],
       },
+      // Inter est une police variable : chaque niveau est un peu plus épais que la valeur usuelle
+      // (400, 500, 600). À 14 px, le texte courant paraissait maigre, surtout en gris.
+      fontWeight: {
+        normal: '480',
+        medium: '580',
+        semibold: '680',
+      },
       fontSize: {
         xs: ['0.8125rem', { lineHeight: '1.125rem' }],
         sm: ['0.875rem', { lineHeight: '1.25rem' }],
