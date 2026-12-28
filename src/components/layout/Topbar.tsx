@@ -1,17 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import type { ThemeMode } from '../../utils/theme';
 import { NotificationBell } from '../NotificationBell';
+import { BoutonTheme } from './BoutonTheme';
 import { Avatar, ChoixMagasin, Compte, type CompteProps } from './Compte';
 
 interface TopbarProps extends CompteProps {
+  theme: ThemeMode;
+  onTheme: (theme: ThemeMode) => void;
   /** Titre de la page courante, affiché dans la barre au téléphone. */
   titre: string;
   /** Emplacement où la page place son action principale (voir PageHeader). */
   onActionsRef: (element: HTMLElement | null) => void;
 }
 
-export const Topbar: React.FC<TopbarProps> = ({ titre, onActionsRef, ...compte }) => {
+export const Topbar: React.FC<TopbarProps> = ({ titre, onActionsRef, theme, onTheme, ...compte }) => {
   const [feuilleOuverte, setFeuilleOuverte] = useState(false);
   const [menuOuvert, setMenuOuvert] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -41,9 +45,10 @@ export const Topbar: React.FC<TopbarProps> = ({ titre, onActionsRef, ...compte }
 
       <header className="sticky top-0 z-30 border-b border-line bg-surface safe-top">
         <div className="flex h-14 items-center justify-between gap-2 pl-4 pr-1 md:hidden">
-          <h1 className="min-w-0 truncate text-xl font-semibold text-ink">{titre}</h1>
+          <h1 className="min-w-0 truncate text-xl font-semibold text-ink max-[359px]:text-lg">{titre}</h1>
           <div className="flex shrink-0 items-center">
             <span ref={onActionsRef} className="contents" />
+            <BoutonTheme theme={theme} onTheme={onTheme} />
             <NotificationBell />
             <button
               type="button"
@@ -59,6 +64,7 @@ export const Topbar: React.FC<TopbarProps> = ({ titre, onActionsRef, ...compte }
         <div className="hidden h-14 items-center justify-between gap-4 px-6 md:flex">
           <div>{compte.zones.length > 1 && <ChoixMagasin {...compte} className="h-9 max-w-64 text-sm" />}</div>
           <div className="flex items-center gap-1">
+            <BoutonTheme theme={theme} onTheme={onTheme} />
             <NotificationBell />
             <div className="relative" ref={menuRef}>
               <button

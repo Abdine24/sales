@@ -2,15 +2,11 @@ import React, { useState } from 'react';
 import { ChevronRight, Download, LogOut } from 'lucide-react';
 import type { Personnel, Zone } from '../../db/db';
 import { roleLabel } from '../../services/localAuth';
-import type { ThemeMode } from '../../utils/theme';
 import { useModeInstallation } from '../../utils/installation';
 import { MarcheInstallation } from '../InstallPrompt';
-import { Choix } from '../ui/Champ';
 
 export interface CompteProps {
   personnel: Personnel;
-  theme: ThemeMode;
-  onTheme: (theme: ThemeMode) => void;
   zones: Zone[];
   activeZoneId: number | null;
   onZoneChange: (zoneId: number | null) => void;
@@ -46,7 +42,7 @@ export const ChoixMagasin: React.FC<Pick<CompteProps, 'zones' | 'activeZoneId' |
 
 /** Contenu du compte : feuille au téléphone, menu à l'ordinateur. */
 export const Compte: React.FC<CompteProps> = (props) => {
-  const { personnel, theme, onTheme, zones, onLogout } = props;
+  const { personnel, zones, onLogout } = props;
   const mode = useModeInstallation();
   const [installation, setInstallation] = useState(false);
 
@@ -66,16 +62,6 @@ export const Compte: React.FC<CompteProps> = (props) => {
           <ChoixMagasin {...props} className="h-12 w-full" />
         </div>
       )}
-
-      <div>
-        <p className="mb-1.5 text-sm font-medium text-ink">Thème</p>
-        <Choix
-          label="Thème"
-          valeur={theme}
-          onChange={onTheme}
-          options={[{ valeur: 'light', libelle: 'Clair' }, { valeur: 'dark', libelle: 'Sombre' }]}
-        />
-      </div>
 
       <div className="-mx-1 divide-y divide-line border-t border-line">
         {mode && (
